@@ -622,3 +622,30 @@ fn env_section_reads_zshenv_and_fish_conf_d() {
     assert!(!stdout.contains("sk-secret"), "fish secret printed:\n{stdout}");
     assert_eq!(stdout.matches("<redacted>").count(), 2, "both should be masked:\n{stdout}");
 }
+
+#[test]
+fn privileged_steps_are_skipped_when_sudo_is_unavailable() {
+    let home = tempfile::tempdir().unwrap();
+    let bin_dir = tempfile::tempdir().unwrap();
+    // A sudo that always refuses, and an apk so the run resolves to Alpine —
+    // whose package step is a single privileged command and nothing else.
+    for (name, body) in [("sudo", "exit 1\n"), ("apk", "exit 0\n")] {
+        let path = bin_dir.path().join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+
+    let out = Command::new(bin())
+        .args(["--yes", "--section", "pkg"])
+        .env("HOME", home.path())
+        .env("PATH", bin_dir.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("[SKIP] no sudo credentials"), "step not skipped:\n{stdout}");
+    // A skip is not a failure: nothing was attempted.
+    assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}");
+}

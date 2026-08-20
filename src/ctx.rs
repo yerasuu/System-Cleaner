@@ -29,6 +29,11 @@ pub struct Ctx {
     /// prune removes every volume no running container references, named
     /// ones included, so a stopped project's database volume goes with it.
     pub prune_volumes: bool,
+    /// Whether sudo can be used, resolved on the first privileged step and
+    /// remembered. Lazy on purpose: a run that never needs root — `--section
+    /// misc` — must not ask for a password, and a run that does should ask
+    /// exactly once rather than at each of two dozen call sites.
+    pub sudo: OnceLock<bool>,
     /// Opt-in for wiping ~/.m2/repository, which also holds locally
     /// installed artifacts that exist in no remote repository.
     pub clean_maven_repo: bool,
@@ -116,6 +121,10 @@ impl Ctx {
         }
     }
 
+    fn sudo_usable(&self) -> bool {
+        *self.sudo.get_or_init(sudo_available)
+    }
+
     /// Run an external command with args passed as a real argv array — never
     /// through a shell, so there is no quoting/injection surface at all.
     /// Skipped entirely in dry-run.
@@ -123,6 +132,10 @@ impl Ctx {
         let display = format!("{program} {}", args.join(" "));
         if self.dry_run {
             println!("[DRY] {display}");
+            return;
+        }
+        if program == "sudo" && !self.sudo_usable() {
+            println!("[SKIP] no sudo credentials — {display}");
             return;
         }
         println!("[RUN] {display}");
@@ -188,6 +201,30 @@ impl Ctx {
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
     }
+}
+
+/// Asks sudo for credentials once, up front, instead of letting each of the
+/// two dozen privileged steps prompt on its own. A run with no terminal (a
+/// cron job started with `-y`) would otherwise sit through sudo's password
+/// timeout that many times over, and every one of them would then count as a
+/// failed step.
+///
+/// `sudo -n -v` first, since a cached credential or a NOPASSWD rule needs no
+/// prompt at all; only if that fails is the user asked.
+fn sudo_available() -> bool {
+    if !command_exists("sudo") {
+        return false;
+    }
+    if Command::new("sudo").args(["-n", "-v"]).status().is_ok_and(|s| s.success()) {
+        return true;
+    }
+    println!();
+    println!("Some steps need root (package cache, journal, /var/log).");
+    let granted = Command::new("sudo").arg("-v").status().is_ok_and(|s| s.success());
+    if !granted {
+        println!("No sudo credentials — every privileged step will be skipped.");
+    }
+    granted
 }
 
 /// Uid of the running process, read from the owner of `/proc/self` — avoids

@@ -25,7 +25,10 @@ system-cleaner --yes              # live run, no prompt
 ```
 
 Run it as your normal user. The tool refuses to start as root — steps that
-need elevation call `sudo` themselves.
+need elevation call `sudo` themselves. Credentials are asked for once, the
+first time a privileged step comes up, so a run that needs no root never
+prompts; if sudo is unavailable those steps print `[SKIP]` and the rest of
+the run continues.
 
 ### Flags
 

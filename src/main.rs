@@ -245,6 +245,7 @@ fn main() {
         clean_venvs: args.clean_venvs,
         prune_volumes: args.prune_volumes,
         clean_maven_repo: args.clean_maven_repo,
+        sudo: std::sync::OnceLock::new(),
         excludes,
         protected: std::sync::atomic::AtomicUsize::new(0),
         skipped_foreign: std::sync::atomic::AtomicUsize::new(0),
