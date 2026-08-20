@@ -20,8 +20,10 @@ fn clean_targets(ctx: &Ctx) {
     // instead of blindly rm -rf'ing anything named "target", so it can't
     // misfire on some unrelated directory that happens to share the name.
     if command_exists("cargo-clean-recursive") {
-        let home = ctx.home.to_string_lossy().into_owned();
-        ctx.run_cmd("cargo", &["clean-recursive", home.as_str()]);
+        // Scoped to scan_root, not home: a widened --root must widen this
+        // branch too, or the run silently covers less than it reports.
+        let root = ctx.scan_root.to_string_lossy().into_owned();
+        ctx.run_cmd("cargo", &["clean-recursive", root.as_str()]);
         return;
     }
 
