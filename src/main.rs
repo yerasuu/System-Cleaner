@@ -19,7 +19,8 @@ struct Args {
     #[arg(short = 'y', long)]
     yes: bool,
 
-    /// Also remove Python virtualenvs (.venv/venv/env) found under $HOME
+    /// Also remove Python virtualenvs (.venv/venv/env) found under the scan
+    /// root — identified by the pyvenv.cfg inside them, not by name alone
     #[arg(long)]
     clean_venvs: bool,
 
@@ -37,6 +38,11 @@ struct Args {
     /// database volume would be deleted with it.
     #[arg(long)]
     prune_volumes: bool,
+
+    /// Required to skip the prompt when --root widens the search past $HOME;
+    /// -y alone is not enough for that
+    #[arg(long)]
+    force: bool,
 
     /// Run only these sections (by id) instead of all of them
     #[arg(long = "section", value_name = "ID")]
@@ -117,6 +123,13 @@ fn main() {
     }
 
     let scan_root = args.root.clone().unwrap_or_else(|| home.clone());
+    if !scan_root.is_dir() {
+        eprintln!("--root '{}' is not a directory.", scan_root.display());
+        std::process::exit(2);
+    }
+    // With /home on its own partition a `--root /` walk stops at the mount
+    // boundary; walk.rs picks $HOME up as a second root in that case.
+    system_cleaner::walk::set_extra_root(home.clone());
 
     if args.dry_run {
         println!("=== DRY RUN MODE — no changes will be made ===");
@@ -135,7 +148,11 @@ fn main() {
         println!("Scan root: {} (widened via --root)", scan_root.display());
     }
 
-    if !args.dry_run && !args.yes {
+    // A widened root is the most destructive thing this tool can do, so -y
+    // does not cover it — that takes --force, which nothing sets by accident.
+    let widened = scan_root != home;
+    let prompt_needed = !args.dry_run && ((!args.yes && !widened) || (widened && !args.force));
+    if prompt_needed {
         confirm_or_exit(&scan_root, &home);
     }
 
@@ -147,7 +164,10 @@ fn main() {
         prune_volumes: args.prune_volumes,
     };
 
-    let before_size = ctx::dir_size(&home);
+    // Dry-run changes nothing, so the two full home scans would only print
+    // "Freed 0 MB" after several minutes of walking.
+    let measure = !args.dry_run;
+    let before_size = if measure { ctx::dir_size(&home) } else { 0 };
 
     let selected: Vec<&sections::Section> = if args.sections.is_empty() {
         registry.iter().collect()
@@ -163,15 +183,18 @@ fn main() {
         (section.run)(&ctx);
     }
 
-    let after_size = ctx::dir_size(&home);
-
     header("CLEANUP COMPLETE");
-    let freed = before_size.saturating_sub(after_size);
     println!();
-    println!("Summary:");
-    println!("  Home dir before: {} MB", before_size / 1024 / 1024);
-    println!("  Home dir after:  {} MB", after_size / 1024 / 1024);
-    println!("  Freed (approx): {} MB", freed / 1024 / 1024);
+    if measure {
+        let after_size = ctx::dir_size(&home);
+        let freed = before_size.saturating_sub(after_size);
+        println!("Summary:");
+        println!("  Home dir before: {} MB", before_size / 1024 / 1024);
+        println!("  Home dir after:  {} MB", after_size / 1024 / 1024);
+        println!("  Freed (approx): {} MB", freed / 1024 / 1024);
+    } else {
+        println!("Summary: dry run — nothing was deleted, no sizes measured.");
+    }
     println!();
     println!("Note: System-level frees (journal, pacman cache, /tmp) are not reflected here.");
     println!();
