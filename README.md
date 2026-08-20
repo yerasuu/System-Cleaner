@@ -61,7 +61,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 | `python` | `__pycache__`, `.pyc`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.tox`, `.egg-info`, pip/conda/uv/pixi caches |
 | `java` | Gradle, Maven, `target` dirs |
 | `haskell` | `dist-newstyle`, `.stack-work`, ghcup garbage collection |
-| `zig` | `zig-cache`, `zig-out` |
+| `zig` | `.zig-cache` (and the pre-0.12 `zig-cache`), `zig-out` |
 | `other` | Nim, D, OCaml, Crystal, Deno, Ruby, Dart/Flutter, Perl, .NET |
 | `editors` | Vim, Neovim, VS Code, JetBrains, Emacs, Helix (swap/backup files only once 7 days cold) |
 | `env` | Orphaned tool dirs and stale shell config (reports only, never deletes) |

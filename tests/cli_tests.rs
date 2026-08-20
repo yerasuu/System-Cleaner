@@ -547,3 +547,26 @@ fn protected_paths_are_listed_before_the_confirmation_prompt() {
     let prompt = stdout.find("Type 'yes' to continue").expect("no prompt");
     assert!(listed < prompt, "prompt came first — nothing to decide on:\n{stdout}");
 }
+
+#[test]
+fn zig_section_matches_the_dotted_cache_name() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+    // Zig 0.12+ writes .zig-cache; older projects carry the undotted name.
+    let modern = scan.path().join("new/.zig-cache");
+    let legacy = scan.path().join("old/zig-cache");
+    std::fs::create_dir_all(&modern).unwrap();
+    std::fs::create_dir_all(&legacy).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "zig", "--root"])
+        .arg(scan.path())
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(modern.to_str().unwrap()), ".zig-cache missed:\n{stdout}");
+    assert!(stdout.contains(legacy.to_str().unwrap()), "zig-cache missed:\n{stdout}");
+}

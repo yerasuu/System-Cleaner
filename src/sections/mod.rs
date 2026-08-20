@@ -38,7 +38,7 @@ pub fn all() -> Vec<Section> {
         Section { id: "python", title: "7. Python — __pycache__, .pyc, .mypy_cache, .pytest_cache", run: python::run },
         Section { id: "java", title: "8. Java — Gradle, Maven, target dirs", run: java::run },
         Section { id: "haskell", title: "9. Haskell — Cabal & Stack caches", run: haskell::run },
-        Section { id: "zig", title: "10. Zig — zig-cache & zig-out", run: zig::run },
+        Section { id: "zig", title: "10. Zig — .zig-cache & zig-out", run: zig::run },
         Section { id: "other", title: "11. Other — Nim, D, OCaml, Crystal, Deno, Ruby, Dart/Flutter, Perl, .NET", run: other_langs::run },
         Section { id: "editors", title: "12. Editors — Vim, Neovim, VS Code, JetBrains, Emacs, Helix", run: editors::run },
         Section { id: "env", title: "13. Environments — Orphaned tool dirs & stale shell config", run: environments::run },
