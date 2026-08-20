@@ -34,7 +34,7 @@ need elevation call `sudo` themselves.
 | `-n`, `--dry-run` | Print every action prefixed with `[DRY]`, execute nothing |
 | `-y`, `--yes` | Skip the confirmation prompt on a live run (`$HOME` scope only) |
 | `--force` | Skip the prompt when `--root` widens the search past `$HOME` |
-| `--clean-venvs` | Also remove Python virtualenvs (`.venv`, `venv`, `env`) |
+| `--clean-venvs` | Also remove language environments: virtualenvs, `.tox`, `.pixi`, `_opam`, `.dart_tool` |
 | `--prune-volumes` | Also pass `--volumes` to `docker`/`podman system prune` |
 | `--clean-maven-repo` | Also wipe `~/.m2/repository` |
 | `--root <PATH>` | Widen the recursive artifact search beyond `$HOME` |
@@ -58,7 +58,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 | `rust` | `target/` dirs, `~/.cargo` registry cache |
 | `go` | Go build and module cache (`go clean`, `~/.cache/go-build`) |
 | `node` | `node_modules`, npm/yarn/pnpm/bun caches, `.tsbuildinfo` |
-| `python` | `__pycache__`, `.pyc`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.tox`, `.egg-info`, pip/conda/uv/pixi caches |
+| `python` | `__pycache__`, `.pyc`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.egg-info`, pip/conda/uv/pixi caches |
 | `java` | Gradle, Maven, `target` dirs |
 | `haskell` | `dist-newstyle`, `.stack-work`, ghcup garbage collection |
 | `zig` | `.zig-cache` (and the pre-0.12 `zig-cache`), `zig-out` |
@@ -149,8 +149,10 @@ skipped, everything else still runs.
   of any assignment whose name looks like a key, token, secret or password —
   and any value shaped like one (`sk-…`, `ghp_…`, `AKIA…`, or a long opaque
   string). `PATH` edits and `source` lines stay readable.
-- **Virtualenvs are opt-in.** Removing them can break a project until
-  dependencies are reinstalled, so they need `--clean-venvs`.
+- **Environments are opt-in.** A virtualenv, a `.tox` tree, a `.pixi` dir, an
+  `_opam` switch and Dart's `.dart_tool` all look like caches and are not:
+  restoring one costs a download and a rebuild, and `_opam` recompiles a
+  whole toolchain. They go only with `--clean-venvs`.
 - **Orphaned tool dirs are reported, not removed.** The `env` section prints
   what looks stale and leaves the decision to you.
 - **Other users' files are never touched.** Anything not owned by your uid is
@@ -185,6 +187,7 @@ skipped, everything else still runs.
   | `.bundle` | `Gemfile` |
   | `.kotlin` | `build.gradle[.kts]`, `settings.gradle[.kts]` |
   | `.venv`, `venv`, `env` | `pyvenv.cfg` *inside* the dir (`--clean-venvs`) |
+  | `.tox`, `.pixi`, `_opam`, `.dart_tool` | nothing — unique names, but `--clean-venvs` gates them |
 
   | `node_modules` | `package.json`, `deno.json[c]`, `bun.lockb` or `pnpm-workspace.yaml` |
   | `vendor/bundle` | `Gemfile` two levels up |

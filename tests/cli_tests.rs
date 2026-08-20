@@ -570,3 +570,32 @@ fn zig_section_matches_the_dotted_cache_name() {
     assert!(stdout.contains(modern.to_str().unwrap()), ".zig-cache missed:\n{stdout}");
     assert!(stdout.contains(legacy.to_str().unwrap()), "zig-cache missed:\n{stdout}");
 }
+
+#[test]
+fn language_environments_need_the_opt_in_flag() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    let tox = scan.path().join("proj/.tox");
+    let opam = scan.path().join("proj/_opam");
+    std::fs::create_dir_all(&tox).unwrap();
+    std::fs::create_dir_all(&opam).unwrap();
+
+    let run = |extra: &[&str]| {
+        let mut cmd = Command::new(bin());
+        cmd.args(["--dry-run", "--section", "python", "--section", "other", "--root"])
+            .arg(scan.path())
+            .args(extra)
+            .env("HOME", home.path())
+            .env("PATH", "");
+        String::from_utf8_lossy(&cmd.output().unwrap().stdout).into_owned()
+    };
+
+    let without = run(&[]);
+    assert!(!without.contains(tox.to_str().unwrap()), ".tox matched without the flag:\n{without}");
+    assert!(!without.contains(opam.to_str().unwrap()), "_opam matched without the flag:\n{without}");
+
+    let with = run(&["--clean-venvs"]);
+    assert!(with.contains(tox.to_str().unwrap()), ".tox missed with the flag:\n{with}");
+    assert!(with.contains(opam.to_str().unwrap()), "_opam missed with the flag:\n{with}");
+}

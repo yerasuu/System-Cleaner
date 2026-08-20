@@ -18,8 +18,10 @@ struct Args {
     #[arg(short = 'y', long)]
     yes: bool,
 
-    /// Also remove Python virtualenvs (.venv/venv/env) found under the scan
-    /// root — identified by the pyvenv.cfg inside them, not by name alone
+    /// Also remove language environments found under the scan root:
+    /// virtualenvs (.venv/venv/env, identified by the pyvenv.cfg inside them
+    /// rather than by name), .tox, .pixi, opam's _opam switches and Dart's
+    /// .dart_tool. Each one costs a download and a rebuild to restore
     #[arg(long)]
     clean_venvs: bool,
 

@@ -21,6 +21,9 @@ pub struct Ctx {
     /// change where those land.
     pub scan_root: PathBuf,
     pub dry_run: bool,
+    /// Opt-in for removing language environments (virtualenvs, .tox, .pixi,
+    /// _opam, .dart_tool). They look like caches and are not: restoring one
+    /// takes a download and a rebuild.
     pub clean_venvs: bool,
     /// Opt-in for `docker/podman system prune --volumes`. Off by default:
     /// prune removes every volume no running container references, named
