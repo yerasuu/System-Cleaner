@@ -299,3 +299,40 @@ fn node_section_keeps_dependencies_vendored_by_installed_apps() {
         assert!(!stdout.contains(kept.to_str().unwrap()), "matched {}: \n{stdout}", kept.display());
     }
 }
+
+#[test]
+fn cpp_section_keeps_object_files_shipped_inside_a_source_tree() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    // Mirrors ~/.cargo/registry/src/ring-*/pregenerated: hand-written
+    // assembly distributed as .o, which no build step regenerates.
+    let vendored = scan.path().join("registry/ring-0.17.14/pregenerated/aesni.o");
+    std::fs::create_dir_all(vendored.parent().unwrap()).unwrap();
+    std::fs::write(&vendored, "").unwrap();
+
+    let made = scan.path().join("proj/main.o");
+    std::fs::create_dir_all(made.parent().unwrap()).unwrap();
+    std::fs::write(&made, "").unwrap();
+    std::fs::write(scan.path().join("proj/Makefile"), "all:\n").unwrap();
+
+    let in_build = scan.path().join("other/build/sub/lib.o");
+    std::fs::create_dir_all(in_build.parent().unwrap()).unwrap();
+    std::fs::write(&in_build, "").unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "cpp", "--root"])
+        .arg(scan.path())
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(made.to_str().unwrap()), "object beside a Makefile missed:\n{stdout}");
+    assert!(stdout.contains(in_build.to_str().unwrap()), "object under build/ missed:\n{stdout}");
+    assert!(
+        !stdout.contains(vendored.to_str().unwrap()),
+        "vendored object matched:\n{stdout}"
+    );
+}

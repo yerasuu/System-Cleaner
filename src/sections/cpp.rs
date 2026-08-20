@@ -3,16 +3,27 @@ use crate::walk::{find_dirs, find_files, parent_has_marker, path_contains};
 
 /// Native node addons ship .so/.a and build/ dirs inside node_modules; the
 /// node section removes the whole tree, so matching in there is redundant.
-const SKIP: &[&str] = &["node_modules"];
+/// A cargo/maven "target" is likewise removed whole by its own section —
+/// walking into one only means deleting thousands of incremental objects
+/// one at a time first.
+const SKIP: &[&str] = &["node_modules", "target"];
 
 const BUILD_MARKERS: &[&str] =
     &["CMakeLists.txt", "meson.build", "Makefile", "configure.ac", "CMakePresets.json"];
 
 pub fn run(ctx: &Ctx) {
-    // Object files, skipping node_modules entirely. ".obj" is deliberately
-    // absent: on Linux it is a Wavefront 3D model, not compiler output.
-    find_files(&ctx.scan_root, SKIP, |_, name| {
-        name.ends_with(".o") || name.ends_with(".ko")
+    // Object files. ".obj" is deliberately absent: on Linux it is a Wavefront
+    // 3D model, not compiler output.
+    //
+    // A bare extension match is not enough — plenty of source trees ship
+    // pregenerated objects that no build step recreates (the `ring` crate
+    // keeps its hand-written assembly as .o files under
+    // ~/.cargo/registry/src/ring-*/pregenerated). Require the build system's
+    // own file beside the object, or a build/ dir above it, exactly like the
+    // .a/.so pass below.
+    find_files(&ctx.scan_root, SKIP, |p, name| {
+        (name.ends_with(".o") || name.ends_with(".ko"))
+            && (parent_has_marker(p, BUILD_MARKERS) || path_contains(p, "/build/"))
     })
     .iter()
     .for_each(|f| ctx.remove_file(f));
