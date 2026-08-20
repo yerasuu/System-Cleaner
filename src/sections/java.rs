@@ -25,7 +25,12 @@ pub fn run(ctx: &Ctx) {
         .for_each(|d| ctx.remove_dir(d));
 
     ctx.remove_dir(&ctx.home.join(".gradle/caches"));
-    ctx.remove_dir(&ctx.home.join(".m2/repository"));
+    // Opt-in: ~/.m2/repository is not purely a download cache — anything
+    // installed with `mvn install` (SNAPSHOTs of your own modules) lives
+    // there and in no remote repo.
+    if ctx.clean_maven_repo {
+        ctx.remove_dir(&ctx.home.join(".m2/repository"));
+    }
 
     find_dirs(&ctx.scan_root, &[], |_, name| name == ".kotlin").iter().for_each(|d| ctx.remove_dir(d));
 }
