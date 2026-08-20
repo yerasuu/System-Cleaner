@@ -159,7 +159,8 @@ fn widened_root_still_prompts_even_with_yes() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("Type 'yes' to continue"), "no prompt shown:\n{stdout}");
     assert!(stdout.contains("Aborted."), "empty stdin should abort:\n{stdout}");
-    assert_eq!(out.status.code(), Some(1));
+    // 3, not 1: declining is not the same as a run that failed.
+    assert_eq!(out.status.code(), Some(3));
 }
 
 #[test]

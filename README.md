@@ -43,7 +43,8 @@ need elevation call `sudo` themselves.
 | `--list-sections` | Print section ids and exit |
 
 Exit status: `0` on a clean run, `1` when a step failed (every failure is a
-`[WARN]` line and the count is repeated at the end), `2` on bad arguments.
+`[WARN]` line and the count is repeated at the end), `2` on bad arguments,
+`3` when the confirmation prompt was declined.
 
 ### Sections
 
