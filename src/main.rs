@@ -191,7 +191,7 @@ fn main() {
         confirm_or_exit(&scan_root, &home);
     }
 
-    let excludes: Vec<PathBuf> = args.exclude.iter().map(|p| resolve_exclude(p)).collect();
+    let excludes: Vec<PathBuf> = args.exclude.iter().map(resolve_exclude).collect();
     for path in &excludes {
         println!("Protected: {} (--exclude)", path.display());
     }

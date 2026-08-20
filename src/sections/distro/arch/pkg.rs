@@ -80,7 +80,7 @@ fn remove_partial_downloads(ctx: &Ctx) {
     let stale: Vec<PathBuf> = entries
         .filter_map(|e| e.ok())
         .filter(|e| e.file_name().to_string_lossy().starts_with("download-"))
-        .filter(|e| is_stale(e))
+        .filter(is_stale)
         .map(|e| e.path())
         .collect();
     if stale.is_empty() {
