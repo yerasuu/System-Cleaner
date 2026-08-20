@@ -1,0 +1,167 @@
+# system-cleaner
+
+Recursive system cleanup for Linux, written in Rust. Removes distro package
+manager caches, language toolchain build artifacts, editor caches, container
+images and system logs — in one pass, with a dry-run mode that shows exactly
+what would happen before anything is deleted.
+
+Rewrite of the original `cleaner.sh`, which is kept in the repo for reference.
+
+## Install
+
+```bash
+cargo build --release
+install -Dm755 target/release/system-cleaner ~/.local/bin/system-cleaner
+```
+
+Requires Rust (edition 2024).
+
+## Usage
+
+```bash
+system-cleaner --dry-run          # preview, changes nothing
+system-cleaner                    # live run, asks for confirmation
+system-cleaner --yes              # live run, no prompt
+```
+
+Run it as your normal user. The tool refuses to start as root — steps that
+need elevation call `sudo` themselves.
+
+### Flags
+
+| Flag | Description |
+|---|---|
+| `-n`, `--dry-run` | Print every action prefixed with `[DRY]`, execute nothing |
+| `-y`, `--yes` | Skip the confirmation prompt on a live run |
+| `--clean-venvs` | Also remove Python virtualenvs (`.venv`, `venv`, `env`) |
+| `--root <PATH>` | Widen the recursive artifact search beyond `$HOME` |
+| `--section <ID>` | Run only these sections (repeatable) |
+| `--list-sections` | Print section ids and exit |
+
+### Sections
+
+`--section` takes any of these ids; without it, all run in order:
+
+| id | Cleans |
+|---|---|
+| `pkg` | Orphaned packages and package cache (pacman/apt/dnf/zypper/apk) |
+| `aur` | AUR build cache (Arch only) |
+| `cpp` | Object files and build directories |
+| `rust` | `target/` dirs, `~/.cargo` registry cache |
+| `go` | Go build and module cache |
+| `node` | `node_modules`, npm/yarn/pnpm/bun caches, `.tsbuildinfo` |
+| `python` | `__pycache__`, `.pyc`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.tox`, `.egg-info`, pip/conda/uv/pixi caches |
+| `java` | Gradle, Maven, `target` dirs |
+| `haskell` | Cabal and Stack caches |
+| `zig` | `zig-cache`, `zig-out` |
+| `other` | Nim, D, OCaml, Crystal, Deno, Ruby, Dart/Flutter, Perl, .NET |
+| `editors` | Vim, Neovim, VS Code, JetBrains, Emacs, Helix |
+| `env` | Orphaned tool dirs and stale shell config (reports only, never deletes) |
+| `system` | Journal logs, thumbnails, old `/tmp` and `/var/tmp` files, failed units |
+| `containers` | `docker`/`podman system prune` and builder prune |
+| `misc` | Browser and application caches |
+
+Example — Rust and Node only, preview first:
+
+```bash
+system-cleaner --dry-run --section rust --section node
+```
+
+## `--root`
+
+By default the recursive search for build artifacts is rooted at `$HOME`.
+`--root /` widens it to a whole-system sweep. Guarantees that hold regardless
+of what is passed:
+
+- The walk stays on one filesystem — no external drives, network shares or
+  tmpfs mounts.
+- `/proc`, `/sys`, `/dev`, `/run` and `/lost+found` are never descended into,
+  matched by exact path so a project dir named `run` or `dev` is unaffected.
+- `.git` internals are never descended into.
+- Fixed known paths (`~/.cargo/registry`, `~/.cache/...`) always resolve
+  against the real `$HOME`, never against `--root`.
+
+## Distro support
+
+Package manager and log/service cleanup is per distro, detected at runtime by
+which binary is on `PATH`:
+
+| Distro | Detected via |
+|---|---|
+| Arch | `pacman` |
+| Debian/Ubuntu | `apt-get` |
+| Fedora | `dnf` |
+| openSUSE | `zypper` |
+| Alpine | `apk` |
+
+Each distro owns its own `pkg.rs` (package cleanup) and `init.rs` (logs and
+services) under [src/sections/distro/](src/sections/distro/), so a change for
+one distro cannot touch another's paths. Unknown distro: those two steps are
+skipped, everything else still runs.
+
+## Safety
+
+- **Dry run first.** `--dry-run` prints every removal and command without
+  executing any of them.
+- **Confirmation.** A live run without `-y` requires typing `yes`.
+- **No shell.** External commands are executed with a real argv array, never
+  through a shell — no quoting or injection surface.
+- **Virtualenvs are opt-in.** Removing them can break a project until
+  dependencies are reinstalled, so they need `--clean-venvs`.
+- **Orphaned tool dirs are reported, not removed.** The `env` section prints
+  what looks stale and leaves the decision to you.
+- **Other users' files are never touched.** Anything not owned by your uid is
+  skipped silently — a wide `--root` walks into system trees like
+  `/usr/lib/.../__pycache__` that belong to the package manager, not to you.
+- **Generic directory names need a project marker.** `target`, `build`, `bin`,
+  `obj`, `lib`, `vendor`, `dist` and `_build` are only treated as build output
+  when the file that would have produced them sits next to them, so source
+  dirs that merely share the name — kernel headers ship two called `target` —
+  are left alone:
+
+  | Directory | Required next to it |
+  |---|---|
+  | `target` | `Cargo.toml` (rust), `pom.xml` / `build.xml` (java) |
+  | `build`, `Build` | `CMakeLists.txt`, `meson.build`, `Makefile`, `configure.ac`, `CMakePresets.json` |
+  | `build` (gradle) | `build.gradle[.kts]`, `settings.gradle[.kts]` |
+  | `build` (flutter) | `pubspec.yaml` |
+  | `bin`, `obj` | `*.csproj`, `*.fsproj`, `*.vbproj`, `*.sln` |
+  | `lib` | `shard.yml` (crystal shards) |
+  | `vendor` | `Gemfile` |
+  | `dist` | `*.cabal` |
+  | `_build` | `Build.PL`, `dune-project`, `dune` |
+  | `.venv`, `venv`, `env` | `pyvenv.cfg` *inside* the dir (`--clean-venvs`) |
+- **Matched subtrees are not descended into.** A matched `node_modules` is
+  removed whole; nested matches are never visited.
+
+Everything else is deleted permanently. There is no undo.
+
+## Architecture
+
+```
+src/
+  main.rs              CLI parsing, confirmation, section dispatch
+  ctx.rs               Ctx: dry-run-aware remove/exec primitives + helpers
+  walk.rs              filesystem walking with skip/prune rules
+  sections/
+    mod.rs             section registry (id, title, run fn)
+    <section>.rs       one file per cleanup area
+    distro/<name>/     pkg.rs + init.rs per distro
+```
+
+Every side effect goes through [ctx.rs](src/ctx.rs) — `remove_dir`,
+`remove_file`, `run_cmd`, `query` — so dry-run, logging and error handling are
+correct in exactly one place. Sections share nothing but `Ctx`.
+
+Adding a section: write `src/sections/<name>.rs` with a `pub fn run(ctx: &Ctx)`,
+declare the module and add one `Section { id, title, run }` entry in
+[src/sections/mod.rs](src/sections/mod.rs).
+
+## Tests
+
+```bash
+cargo test
+```
+
+Covers the walker's skip and prune rules, `Ctx`'s dry-run vs live behavior, and
+the CLI surface (`--list-sections`, `--root` reporting, no-prompt-on-dry-run).
