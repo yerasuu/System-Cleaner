@@ -106,11 +106,26 @@ pub fn owned_by_us(path: &Path) -> bool {
 }
 
 /// Manual PATH lookup instead of pulling in the `which` crate for one check.
+/// The execute bit is part of the test: a plain file named `docker` sitting
+/// in PATH is not a runnable docker.
 pub fn command_exists(name: &str) -> bool {
     let Some(path_var) = std::env::var_os("PATH") else {
         return false;
     };
-    std::env::split_paths(&path_var).any(|dir| dir.join(name).is_file())
+    std::env::split_paths(&path_var).any(|dir| {
+        std::fs::metadata(dir.join(name)).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
+    })
+}
+
+/// True when `path` was last modified at least `age` ago. Used to leave
+/// freshly written files (an open editor's swap file, an in-flight download)
+/// alone.
+pub fn older_than(path: &Path, age: std::time::Duration) -> bool {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|modified| std::time::SystemTime::now().duration_since(modified).ok())
+        .is_some_and(|elapsed| elapsed >= age)
 }
 
 pub fn dir_size(path: &Path) -> u64 {
