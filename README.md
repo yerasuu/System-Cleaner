@@ -34,6 +34,7 @@ need elevation call `sudo` themselves.
 | `-n`, `--dry-run` | Print every action prefixed with `[DRY]`, execute nothing |
 | `-y`, `--yes` | Skip the confirmation prompt on a live run |
 | `--clean-venvs` | Also remove Python virtualenvs (`.venv`, `venv`, `env`) |
+| `--prune-volumes` | Also pass `--volumes` to `docker`/`podman system prune` |
 | `--root <PATH>` | Widen the recursive artifact search beyond `$HOME` |
 | `--section <ID>` | Run only these sections (repeatable) |
 | `--list-sections` | Print section ids and exit |
@@ -75,8 +76,13 @@ of what is passed:
 
 - The walk stays on one filesystem — no external drives, network shares or
   tmpfs mounts.
-- `/proc`, `/sys`, `/dev`, `/run` and `/lost+found` are never descended into,
-  matched by exact path so a project dir named `run` or `dev` is unaffected.
+- `/proc`, `/sys`, `/dev`, `/run`, `/lost+found`, `/boot`, `/.snapshots`,
+  `/timeshift`, `/var/lib/docker`, `/var/lib/containers`, `/var/lib/lxc` and
+  `/var/lib/machines` are never descended into, matched by exact path so a
+  project dir named `run` or `dev` is unaffected. Snapshot and container
+  storage roots are on the same filesystem and are full of paths that look
+  exactly like build artifacts — an overlay2 layer carries the image's own
+  `node_modules`.
 - `.git` internals are never descended into.
 - Fixed known paths (`~/.cargo/registry`, `~/.cache/...`) always resolve
   against the real `$HOME`, never against `--root`.
@@ -106,6 +112,16 @@ skipped, everything else still runs.
 - **Confirmation.** A live run without `-y` requires typing `yes`.
 - **No shell.** External commands are executed with a real argv array, never
   through a shell — no quoting or injection surface.
+- **Container volumes are opt-in.** `docker system prune` removes every
+  volume no running container references — named ones included — so
+  `--volumes` is only passed with `--prune-volumes`. Images and build cache
+  are always pruned; those rebuild, volume data does not.
+- **Home-level tool config is out of scope.** `~/.gradle` (holds
+  `gradle.properties` credentials) and `~/.bundle` (private gem sources) are
+  never removed wholesale — only their cache subdirs and project-local
+  counterparts.
+- **Secrets are redacted.** The `env` section's shell-RC dump masks the value
+  of any assignment whose name looks like a key, token, secret or password.
 - **Virtualenvs are opt-in.** Removing them can break a project until
   dependencies are reinstalled, so they need `--clean-venvs`.
 - **Orphaned tool dirs are reported, not removed.** The `env` section prints
@@ -130,7 +146,13 @@ skipped, everything else still runs.
   | `vendor` | `Gemfile` |
   | `dist` | `*.cabal` |
   | `_build` | `Build.PL`, `dune-project`, `dune` |
+  | `.gradle` | `build.gradle[.kts]`, `settings.gradle[.kts]` |
+  | `.bundle` | `Gemfile` |
   | `.venv`, `venv`, `env` | `pyvenv.cfg` *inside* the dir (`--clean-venvs`) |
+
+  `node_modules` is matched by name, except under a `lib/` parent — that is
+  npm's global install layout (`~/.nvm/versions/node/*/lib/node_modules`), and
+  deleting it uninstalls every globally installed CLI.
 - **Matched subtrees are not descended into.** A matched `node_modules` is
   removed whole; nested matches are never visited.
 
