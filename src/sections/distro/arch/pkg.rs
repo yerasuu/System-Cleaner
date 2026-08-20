@@ -58,9 +58,7 @@ fn remove_partial_downloads(ctx: &Ctx) {
         return;
     }
     let paths: Vec<String> = stale.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    let mut args: Vec<&str> = vec!["rm", "-f"];
-    args.extend(paths.iter().map(|s| s.as_str()));
-    ctx.run_cmd("sudo", &args);
+    ctx.run_cmd_batched("sudo", &["rm", "-f"], &paths);
 }
 
 fn is_stale(entry: &std::fs::DirEntry) -> bool {

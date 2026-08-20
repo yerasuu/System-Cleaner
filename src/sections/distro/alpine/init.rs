@@ -13,10 +13,8 @@ pub fn run(ctx: &Ctx) {
     if rotated.is_empty() {
         return;
     }
-    // One sudo for the whole batch — per-file invocations meant one process
-    // (and potentially one password prompt) per rotated log.
+    // Batched rather than one sudo per file, which meant one process (and
+    // potentially one password prompt) per rotated log.
     let paths: Vec<String> = rotated.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    let mut args: Vec<&str> = vec!["rm", "-f"];
-    args.extend(paths.iter().map(|s| s.as_str()));
-    ctx.run_cmd("sudo", &args);
+    ctx.run_cmd_batched("sudo", &["rm", "-f"], &paths);
 }

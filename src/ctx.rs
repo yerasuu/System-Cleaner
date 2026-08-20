@@ -1,7 +1,13 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
+
+/// Upper bound on paths handed to a single external command. Well under
+/// ARG_MAX, and it keeps a `sudo rm` on a log directory with thousands of
+/// rotated files from failing wholesale with E2BIG.
+const MAX_ARGS_PER_CALL: usize = 128;
 
 /// Shared state and side-effecting primitives every section uses.
 /// Centralizing removal/exec here means dry-run, logging, and error
@@ -20,11 +26,28 @@ pub struct Ctx {
     /// prune removes every volume no running container references, named
     /// ones included, so a stopped project's database volume goes with it.
     pub prune_volumes: bool,
+    /// Opt-in for wiping ~/.m2/repository, which also holds locally
+    /// installed artifacts that exist in no remote repository.
+    pub clean_maven_repo: bool,
+    /// Paths left alone because another user owns them. Counted so the run
+    /// can say so at the end instead of silently freeing nothing — a
+    /// node_modules created by a root-running container is the usual case.
+    pub skipped_foreign: AtomicUsize,
 }
 
 impl Ctx {
     pub fn remove_dir(&self, path: &Path) {
-        if !path.exists() || !owned_by_us(path) {
+        if !path.exists() {
+            return;
+        }
+        if !owned_by_us(path) {
+            self.skipped_foreign.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        // A symlink to a directory is not a directory: remove_dir_all fails
+        // on it with ENOTDIR. Unlink the link and leave the target alone.
+        if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+            self.remove_file(path);
             return;
         }
         if self.dry_run {
@@ -38,7 +61,11 @@ impl Ctx {
     }
 
     pub fn remove_file(&self, path: &Path) {
-        if !path.exists() || !owned_by_us(path) {
+        if std::fs::symlink_metadata(path).is_err() {
+            return;
+        }
+        if !owned_by_us(path) {
+            self.skipped_foreign.fetch_add(1, Ordering::Relaxed);
             return;
         }
         if self.dry_run {
@@ -70,6 +97,33 @@ impl Ctx {
         }
     }
 
+    /// Run `program` once per chunk of `paths`, each chunk preceded by
+    /// `fixed` (e.g. `["rm", "-f"]` for a sudo call). A single invocation
+    /// with thousands of paths would hit ARG_MAX and fail entirely.
+    pub fn run_cmd_batched(&self, program: &str, fixed: &[&str], paths: &[String]) {
+        for chunk in paths.chunks(MAX_ARGS_PER_CALL) {
+            let mut args: Vec<&str> = fixed.to_vec();
+            args.extend(chunk.iter().map(|p| p.as_str()));
+            self.run_cmd(program, &args);
+        }
+    }
+
+    /// Remove `path` only if it is an empty directory — `remove_dir` fails
+    /// rather than recursing, which is the point.
+    pub fn remove_empty_dir(&self, path: &Path) {
+        if !owned_by_us(path) {
+            return;
+        }
+        if self.dry_run {
+            // Nothing was deleted, so every directory still looks non-empty;
+            // reporting them all would be noise.
+            return;
+        }
+        if std::fs::remove_dir(path).is_ok() {
+            println!("[RUN] rmdir '{}'", path.display());
+        }
+    }
+
     /// Read-only query (e.g. `pacman -Qtdq`) — always runs, even in dry-run,
     /// since it mutates nothing and later steps need its output to decide
     /// what to show.
@@ -89,7 +143,19 @@ impl Ctx {
 /// removal.
 pub fn current_uid() -> Option<u32> {
     static UID: OnceLock<Option<u32>> = OnceLock::new();
-    *UID.get_or_init(|| std::fs::metadata("/proc/self").ok().map(|m| m.uid()))
+    *UID.get_or_init(|| {
+        std::fs::metadata("/proc/self").ok().map(|m| m.uid()).or_else(|| {
+            // No /proc (minimal container): fall back to `id -u` rather than
+            // giving up, since a None here disables the ownership guard for
+            // the whole run.
+            Command::new("id")
+                .arg("-u")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
+        })
+    })
 }
 
 /// True unless the path is demonstrably owned by another user. A wide
