@@ -28,7 +28,11 @@ fn clean_old_temp_files(ctx: &Ctx, root: &Path) {
     let Ok(now) = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) else {
         return;
     };
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
     for entry in WalkDir::new(root).same_file_system(true).into_iter().filter_map(|e| e.ok()) {
+        if entry.file_type().is_dir() && entry.depth() > 0 {
+            dirs.push(entry.path().to_path_buf());
+        }
         if !entry.file_type().is_file() {
             continue;
         }
@@ -47,5 +51,12 @@ fn clean_old_temp_files(ctx: &Ctx, root: &Path) {
         if age >= TEMP_FILE_MAX_AGE {
             ctx.remove_file(entry.path());
         }
+    }
+
+    // Deepest first, so a directory emptied by the sweep above is gone before
+    // its parent is considered. Non-empty ones simply fail and stay.
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+    for dir in &dirs {
+        ctx.remove_empty_dir(dir);
     }
 }
