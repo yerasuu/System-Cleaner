@@ -294,3 +294,20 @@ fn rc_dump_redacts_every_assignment_on_a_line() {
     // Not an assignment at all — a comparison must survive untouched.
     assert_eq!(mask_secret("[ \"$x\" = \"y\" ] && echo hi"), "[ \"$x\" = \"y\" ] && echo hi");
 }
+
+#[test]
+fn batched_commands_leave_excluded_paths_out_of_the_argv() {
+    let dir = tempdir().unwrap();
+    let touched = dir.path().join("touched");
+    let protected = dir.path().join("protected");
+
+    let mut ctx = ctx(false);
+    ctx.excludes = vec![protected.clone()];
+    let paths: Vec<String> =
+        [&touched, &protected].iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    ctx.run_cmd_batched("touch", &[], &paths);
+
+    assert!(touched.exists(), "unprotected path never reached the command");
+    assert!(!protected.exists(), "excluded path was passed to the command");
+    assert_eq!(ctx.protected.load(std::sync::atomic::Ordering::Relaxed), 1);
+}

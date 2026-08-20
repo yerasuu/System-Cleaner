@@ -209,8 +209,11 @@ skipped, everything else still runs.
   scan root, so a run cleans the same thing wherever it is launched from.
 - **`--exclude` is absolute.** Nothing at or below an excluded path is
   removed, and neither is any directory that contains one — an `rm -rf` on
-  the parent would take the protected tree with it. The count of paths it
-  saved is reported at the end.
+  the parent would take the protected tree with it. It covers the batched
+  `sudo rm` calls too (pacman's partial downloads, Alpine's rotated logs).
+  The count of paths it saved is reported at the end. What it cannot cover
+  is a tool clearing its own cache: `npm cache clean`, `docker system prune`
+  and `journalctl --vacuum` decide for themselves what to delete.
 - **Toolchains are not caches.** `~/.deno` holds the deno binary and every
   `deno install` script, `vendor/` next to a Gemfile holds checked-in Rails
   source: only their rebuildable parts (`~/.deno/gen`, `vendor/bundle`) go.

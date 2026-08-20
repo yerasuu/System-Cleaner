@@ -140,9 +140,17 @@ impl Ctx {
     /// `fixed` (e.g. `["rm", "-f"]` for a sudo call). A single invocation
     /// with thousands of paths would hit ARG_MAX and fail entirely.
     pub fn run_cmd_batched(&self, program: &str, fixed: &[&str], paths: &[String]) {
-        for chunk in paths.chunks(MAX_ARGS_PER_CALL) {
+        // These paths are handed to an external `rm` instead of going through
+        // `remove_file`, so `--exclude` has to be applied here too — the
+        // command would happily delete a protected path.
+        let allowed: Vec<&str> = paths
+            .iter()
+            .filter(|path| !self.protect(Path::new(path.as_str())))
+            .map(|path| path.as_str())
+            .collect();
+        for chunk in allowed.chunks(MAX_ARGS_PER_CALL) {
             let mut args: Vec<&str> = fixed.to_vec();
-            args.extend(chunk.iter().map(|p| p.as_str()));
+            args.extend(chunk);
             self.run_cmd(program, &args);
         }
     }
