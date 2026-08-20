@@ -38,8 +38,12 @@ need elevation call `sudo` themselves.
 | `--prune-volumes` | Also pass `--volumes` to `docker`/`podman system prune` |
 | `--clean-maven-repo` | Also wipe `~/.m2/repository` |
 | `--root <PATH>` | Widen the recursive artifact search beyond `$HOME` |
+| `--exclude <PATH>` | Never remove anything at or below this path (repeatable) |
 | `--section <ID>` | Run only these sections (repeatable) |
 | `--list-sections` | Print section ids and exit |
+
+Exit status: `0` on a clean run, `1` when a step failed (every failure is a
+`[WARN]` line and the count is repeated at the end), `2` on bad arguments.
 
 ### Sections
 
@@ -64,6 +68,8 @@ need elevation call `sudo` themselves.
 | `containers` | `docker`/`podman system prune` and builder prune |
 | `misc` | Browser and application caches |
 
+Sections run in the order given, and a repeated id runs once.
+
 Example — Rust and Node only, preview first:
 
 ```bash
@@ -84,28 +90,39 @@ of what is passed:
 - `-y` does not cover a widened root. That needs `--force`, so an unattended
   script cannot wander past `$HOME` by inheriting a `-y` from somewhere.
 - `/proc`, `/sys`, `/dev`, `/run`, `/lost+found`, `/boot`, `/.snapshots`,
-  `/timeshift`, `/var/lib/docker`, `/var/lib/containers`, `/var/lib/lxc` and
-  `/var/lib/machines` are never descended into, matched by exact path so a
-  project dir named `run` or `dev` is unaffected. Snapshot and container
-  storage roots are on the same filesystem and are full of paths that look
-  exactly like build artifacts — an overlay2 layer carries the image's own
-  `node_modules`.
-- `.git` internals are never descended into.
+  `/timeshift`, `/nix`, `/mnt`, `/media`, `/var/lib/docker`,
+  `/var/lib/containers`, `/var/lib/lxc`, `/var/lib/machines`,
+  `/var/lib/flatpak`, `/var/lib/libvirt` and `/var/lib/snapd` are never
+  descended into, matched by exact path so a project dir named `run` or `dev`
+  is unaffected. Snapshot and container storage roots are on the same
+  filesystem and are full of paths that look exactly like build artifacts —
+  an overlay2 layer carries the image's own `node_modules`.
+- `.git`, `.snapshots` and `timeshift-btrfs` are never descended into, by
+  name and at any depth: snapper puts a `.snapshots` directory in every
+  subvolume, so `/home/.snapshots` holds a full copy of yesterday's projects
+  and a plain `$HOME` run would walk straight into it.
 - Fixed known paths (`~/.cargo/registry`, `~/.cache/...`) always resolve
   against the real `$HOME`, never against `--root`.
 
 ## Distro support
 
-Package manager and log/service cleanup is per distro, detected at runtime by
-which binary is on `PATH`:
+Package manager and log/service cleanup is per distro. Detection reads
+`/etc/os-release` first — `ID`, then `ID_LIKE`, so unlisted derivatives still
+resolve — and only trusts the answer when that distro's package manager is
+actually installed. Without a usable os-release it falls back to probing
+`PATH`:
 
-| Distro | Detected via |
-|---|---|
-| Arch | `pacman` |
-| Debian/Ubuntu | `apt-get` |
-| Fedora | `dnf` |
-| openSUSE | `zypper` |
-| Alpine | `apk` |
+| Distro | os-release `ID` / `ID_LIKE` | Package manager |
+|---|---|---|
+| Arch | `arch`, `cachyos`, `manjaro`, `endeavouros`, `artix`, `garuda` | `pacman` |
+| Debian/Ubuntu | `debian`, `ubuntu`, `linuxmint`, `pop`, `devuan` | `apt-get` |
+| Fedora | `fedora`, `rhel`, `centos`, `rocky`, `almalinux`, `nobara` | `dnf` |
+| openSUSE | `opensuse*`, `sles`, `suse` | `zypper` |
+| Alpine | `alpine`, `postmarketos` | `apk` |
+
+Optional binaries are checked before use rather than failed into: `paccache`
+ships in `pacman-contrib`, and `journalctl`/`systemctl` are absent on a
+non-systemd install.
 
 Each distro owns its own `pkg.rs` (package cleanup) and `init.rs` (logs and
 services) under [src/sections/distro/](src/sections/distro/), so a change for
@@ -167,9 +184,22 @@ skipped, everything else still runs.
   | `.bundle` | `Gemfile` |
   | `.venv`, `venv`, `env` | `pyvenv.cfg` *inside* the dir (`--clean-venvs`) |
 
-  `node_modules` is matched by name, except under a `lib/` parent — that is
-  npm's global install layout (`~/.nvm/versions/node/*/lib/node_modules`), and
-  deleting it uninstalls every globally installed CLI.
+  | `node_modules` | `package.json`, `deno.json[c]`, `bun.lockb` or `pnpm-workspace.yaml` |
+  | `vendor/bundle` | `Gemfile` two levels up |
+  | `*.o`, `*.ko` | a build marker next to it, or a `build/` dir above it |
+
+  `node_modules` needs more than a manifest, because installed software
+  vendors its own dependencies complete with one. Two extra rules apply: a
+  `lib/` or `global/` parent means a package manager's global install prefix
+  (`~/.nvm/versions/node/*/lib/node_modules`, `~/.config/yarn/global`), where
+  deleting it uninstalls every globally installed CLI; and `.config`,
+  `.local`, `.cache`, `.var`, `.vscode*` and `snap` are skipped outright,
+  since a `node_modules` in there belongs to a VS Code extension or an
+  Electron app and no `npm install` brings it back.
+
+  Object files need the same treatment: source trees ship pregenerated ones
+  that no build step recreates — the `ring` crate keeps hand-written assembly
+  as `.o` under `~/.cargo/registry/src/ring-*/pregenerated`.
 - **Matched subtrees are not descended into.** A matched `node_modules` is
   removed whole; nested matches are never visited.
 - **Installed-package metadata survives.** An `.egg-info` under
@@ -177,6 +207,16 @@ skipped, everything else still runs.
   package is installed, so only the one in a project root is removed.
 - **Nothing depends on the working directory.** Every section works over the
   scan root, so a run cleans the same thing wherever it is launched from.
+- **`--exclude` is absolute.** Nothing at or below an excluded path is
+  removed, and neither is any directory that contains one — an `rm -rf` on
+  the parent would take the protected tree with it. The count of paths it
+  saved is reported at the end.
+- **Toolchains are not caches.** `~/.deno` holds the deno binary and every
+  `deno install` script, `vendor/` next to a Gemfile holds checked-in Rails
+  source: only their rebuildable parts (`~/.deno/gen`, `vendor/bundle`) go.
+- **Empty temp directories need to be cold too.** A fresh empty directory in
+  `/tmp` is `mkdir`-based locking, not garbage, so the 7-day rule covers
+  directories and not just files.
 
 Everything else is deleted permanently. There is no undo.
 
@@ -217,5 +257,7 @@ declare the module and add one `Section { id, title, run }` entry in
 cargo test
 ```
 
-Covers the walker's skip and prune rules, `Ctx`'s dry-run vs live behavior, and
-the CLI surface (`--list-sections`, `--root` reporting, no-prompt-on-dry-run).
+Covers the walker's skip and prune rules, `Ctx`'s dry-run vs live behavior,
+the marker rules that decide what counts as build output, `--exclude`, the
+failure exit status, and the CLI surface (`--list-sections`, `--root`
+reporting, no-prompt-on-dry-run).
