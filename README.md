@@ -36,6 +36,7 @@ need elevation call `sudo` themselves.
 | `--force` | Skip the prompt when `--root` widens the search past `$HOME` |
 | `--clean-venvs` | Also remove Python virtualenvs (`.venv`, `venv`, `env`) |
 | `--prune-volumes` | Also pass `--volumes` to `docker`/`podman system prune` |
+| `--clean-maven-repo` | Also wipe `~/.m2/repository` |
 | `--root <PATH>` | Widen the recursive artifact search beyond `$HOME` |
 | `--section <ID>` | Run only these sections (repeatable) |
 | `--list-sections` | Print section ids and exit |
@@ -127,14 +128,24 @@ skipped, everything else still runs.
   never removed wholesale — only their cache subdirs and project-local
   counterparts.
 - **Secrets are redacted.** The `env` section's shell-RC dump masks the value
-  of any assignment whose name looks like a key, token, secret or password.
+  of any assignment whose name looks like a key, token, secret or password —
+  and any value shaped like one (`sk-…`, `ghp_…`, `AKIA…`, or a long opaque
+  string). `PATH` edits and `source` lines stay readable.
 - **Virtualenvs are opt-in.** Removing them can break a project until
   dependencies are reinstalled, so they need `--clean-venvs`.
 - **Orphaned tool dirs are reported, not removed.** The `env` section prints
   what looks stale and leaves the decision to you.
 - **Other users' files are never touched.** Anything not owned by your uid is
-  skipped silently — a wide `--root` walks into system trees like
+  skipped — a wide `--root` walks into system trees like
   `/usr/lib/.../__pycache__` that belong to the package manager, not to you.
+  The count is reported at the end, since the usual cause is a `node_modules`
+  left root-owned by a container and it would otherwise look like the run did
+  nothing.
+- **Symlinks are unlinked, never followed.** Removing `~/.cache/foo` when it
+  is a link drops the link and leaves the target alone.
+- **The local Maven repo is opt-in.** `~/.m2/repository` also holds artifacts
+  installed with `mvn install`, which exist in no remote repo, so it takes
+  `--clean-maven-repo`.
 - **Generic directory names need a project marker.** `target`, `build`, `bin`,
   `obj`, `lib`, `vendor`, `dist` and `_build` are only treated as build output
   when the file that would have produced them sits next to them, so source
