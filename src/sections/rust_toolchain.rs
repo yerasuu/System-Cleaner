@@ -17,18 +17,16 @@ pub fn run(ctx: &Ctx) {
 }
 
 fn clean_targets(ctx: &Ctx) {
-    // Prefer `cargo clean-recursive` (cargo-clean-recursive crate) when
-    // installed: it runs cargo's own clean logic per discovered project
-    // instead of blindly rm -rf'ing anything named "target", so it can't
-    // misfire on some unrelated directory that happens to share the name.
-    if command_exists("cargo-clean-recursive") {
-        // Scoped to scan_root, not home: a widened --root must widen this
-        // branch too, or the run silently covers less than it reports.
-        let root = ctx.scan_root.to_string_lossy().into_owned();
-        ctx.run_cmd("cargo", &["clean-recursive", root.as_str()]);
-        return;
-    }
-
+    // Handing the scan root to `cargo clean-recursive` (the
+    // cargo-clean-recursive crate) looked like the safer option — cargo's own
+    // clean logic per project instead of matching directory names — but it
+    // walks that root with none of this tool's guarantees: no mount boundary,
+    // no /proc or /sys skip, no snapshot or container-storage skip, no
+    // ownership check and no --exclude. A `--root /` run had it reading
+    // /proc/<pid>/task/<pid>/net and reporting "Invalid argument (os error
+    // 22)" per thread. The indexed walk below honours all of that, and the
+    // sibling Cargo.toml requirement is what made the name match safe.
+    //
     // A bare name match on "target" is not enough with a wide `--root`:
     // kernel headers alone ship /usr/lib/modules/*/build/include/target and
     // .../drivers/target, which are source dirs, not build output. Require a

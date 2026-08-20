@@ -107,6 +107,10 @@ of what is passed:
   and a plain `$HOME` run would walk straight into it.
 - Fixed known paths (`~/.cargo/registry`, `~/.cache/...`) always resolve
   against the real `$HOME`, never against `--root`.
+- No external tool is ever handed the scan root. Delegating the rust sweep to
+  `cargo clean-recursive` used to void every guarantee above — it walked
+  `/proc` on a `--root /` run — so the recursive search is always this tool's
+  own indexed walk.
 
 ## Distro support
 

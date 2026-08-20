@@ -649,3 +649,38 @@ fn privileged_steps_are_skipped_when_sudo_is_unavailable() {
     // A skip is not a failure: nothing was attempted.
     assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}");
 }
+
+#[test]
+fn rust_targets_are_found_by_the_indexed_walk_not_by_delegating() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+    let bin_dir = tempfile::tempdir().unwrap();
+    // cargo-clean-recursive walks whatever root it is handed with none of
+    // this tool's skip rules — it read /proc/<pid>/task/<pid>/net on a
+    // `--root /` run. Its presence must not change what happens.
+    for name in ["cargo", "cargo-clean-recursive"] {
+        let path = bin_dir.path().join(name);
+        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+
+    let project = scan.path().join("proj");
+    std::fs::create_dir_all(project.join("target")).unwrap();
+    std::fs::write(project.join("Cargo.toml"), "[package]\n").unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "rust", "--root"])
+        .arg(scan.path())
+        .env("HOME", home.path())
+        .env("PATH", bin_dir.path())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!stdout.contains("clean-recursive"), "delegated the walk:\n{stdout}");
+    assert!(
+        stdout.contains(project.join("target").to_str().unwrap()),
+        "target missed:\n{stdout}"
+    );
+}
