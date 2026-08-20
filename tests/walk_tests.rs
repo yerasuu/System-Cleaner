@@ -135,3 +135,16 @@ fn parent_has_marker_is_false_when_the_marker_is_a_directory() {
 
     assert!(!parent_has_marker(&build, &["Makefile"]));
 }
+
+#[test]
+fn find_dirs_never_descends_into_a_btrfs_snapshot() {
+    let root = tempdir().unwrap();
+    // snapper keeps a .snapshots dir per subvolume, holding a full copy of
+    // everything below it — including every target/ that ever existed.
+    fs::create_dir_all(root.path().join(".snapshots/1/snapshot/proj/target")).unwrap();
+    fs::create_dir_all(root.path().join("proj/target")).unwrap();
+
+    let hits = find_dirs(root.path(), &[], |_, name| name == "target");
+
+    assert_eq!(hits, vec![root.path().join("proj/target")]);
+}

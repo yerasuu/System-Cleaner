@@ -7,7 +7,13 @@ use walkdir::WalkDir;
 /// Directories we never bother descending into regardless of what a
 /// section is looking for — they're either irrelevant (.git internals)
 /// or explicitly excluded by the caller (e.g. "node_modules").
-const ALWAYS_SKIP: &[&str] = &[".git"];
+///
+/// Snapshots are matched by name, not only at the `/.snapshots` path below:
+/// snapper creates a `.snapshots` directory inside *every* subvolume, so a
+/// plain `$HOME` walk reaches `/home/.snapshots` and finds a full copy of
+/// yesterday's projects in it. Read-only snapshots would only produce a wall
+/// of EROFS warnings; a writable one would actually lose the history.
+const ALWAYS_SKIP: &[&str] = &[".git", ".snapshots", "timeshift-btrfs"];
 
 /// Snapshot and container-storage roots are listed too: they sit on the same
 /// filesystem (so `same_file_system` does not exclude them) and are full of
@@ -27,6 +33,16 @@ const SYSTEM_SKIP_PATHS: &[&str] = &[
     "/var/lib/containers",
     "/var/lib/lxc",
     "/var/lib/machines",
+    "/var/lib/flatpak",
+    "/var/lib/libvirt",
+    "/var/lib/snapd",
+    // Read-only by design and enormous: a `--root /` walk would spend its
+    // time indexing millions of store paths it can never remove.
+    "/nix",
+    // Removable media and manual mounts. `same_file_system` covers the
+    // common case, but a bind mount from the same filesystem would not be.
+    "/mnt",
+    "/media",
 ];
 
 /// Every path under a scanned root, in depth-first pre-order, paired with
