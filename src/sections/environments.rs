@@ -44,13 +44,29 @@ pub fn mask_secret(line: &str) -> String {
     let Some(eq) = line.find('=') else {
         return line.to_string();
     };
-    let (name, _) = line.split_at(eq);
+    let (name, value) = line.split_at(eq);
     let lowered = name.to_ascii_lowercase();
-    if SECRET_HINTS.iter().any(|hint| lowered.contains(hint)) {
+    if SECRET_HINTS.iter().any(|hint| lowered.contains(hint)) || looks_like_a_token(&value[1..]) {
         format!("{name}=<redacted>")
     } else {
         line.to_string()
     }
+}
+
+/// Catches the assignments a name-based check misses — `export FOO=sk-...`.
+/// Anything with a path separator is left alone: PATH edits and `source`
+/// targets are the whole point of the dump.
+fn looks_like_a_token(value: &str) -> bool {
+    let value = value.trim().trim_matches(['"', '\'']);
+    if value.contains('/') || value.contains(':') || value.contains('$') {
+        return false;
+    }
+    const TOKEN_PREFIXES: &[&str] =
+        &["sk-", "sk_", "pk_", "ghp_", "gho_", "ghu_", "github_pat_", "AKIA", "xox", "hf_"];
+    if TOKEN_PREFIXES.iter().any(|prefix| value.starts_with(prefix)) {
+        return true;
+    }
+    value.len() >= 32 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 pub fn run(ctx: &Ctx) {
