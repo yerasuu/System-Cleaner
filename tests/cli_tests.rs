@@ -451,3 +451,19 @@ fn a_failing_step_makes_the_run_exit_non_zero() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("step(s) failed"));
     assert!(String::from_utf8_lossy(&out.stdout).contains("Failed: 2 step(s)"));
 }
+
+#[test]
+fn sections_run_in_the_order_they_were_given() {
+    let home = tempfile::tempdir().unwrap();
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "misc", "--section", "zig", "--section", "misc"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let misc = stdout.find("16. Misc").unwrap();
+    let zig = stdout.find("10. Zig").unwrap();
+    assert!(misc < zig, "registry order won over the given order:\n{stdout}");
+    assert_eq!(stdout.matches("16. Misc").count(), 1, "duplicate id ran twice:\n{stdout}");
+}

@@ -214,12 +214,21 @@ fn main() {
     let measure = !args.dry_run;
     let before_size = if measure { ctx::dir_size(&home) } else { 0 };
 
+    // Explicit ids run in the order they were given, not in registry order:
+    // `--section rust --section cpp` is a request to clear the target dirs
+    // before sweeping what is left, and silently reversing that is surprising.
     let selected: Vec<&sections::Section> = if args.sections.is_empty() {
         registry.iter().collect()
     } else {
-        registry
+        let mut seen: Vec<&str> = Vec::new();
+        args.sections
             .iter()
-            .filter(|s| args.sections.iter().any(|id| id == s.id))
+            .filter(|id| {
+                let fresh = !seen.contains(&id.as_str());
+                seen.push(id.as_str());
+                fresh
+            })
+            .filter_map(|id| registry.iter().find(|s| s.id == id.as_str()))
             .collect()
     };
 
