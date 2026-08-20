@@ -32,5 +32,10 @@ pub fn run(ctx: &Ctx) {
         ctx.remove_dir(&ctx.home.join(".m2/repository"));
     }
 
-    find_dirs(&ctx.scan_root, &[], |_, name| name == ".kotlin").iter().for_each(|d| ctx.remove_dir(d));
+    // The Kotlin Gradle plugin writes .kotlin into the project root, so the
+    // same marker rule as the rest of this section applies — nothing should
+    // match on the name alone.
+    find_dirs(&ctx.scan_root, &[], |p, name| name == ".kotlin" && parent_has_marker(p, GRADLE_MARKERS))
+        .iter()
+        .for_each(|d| ctx.remove_dir(d));
 }

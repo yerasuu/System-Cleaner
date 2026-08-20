@@ -1,5 +1,4 @@
 use crate::ctx::{Ctx, command_exists};
-use crate::walk::find_dirs;
 
 pub fn run(ctx: &Ctx) {
     if command_exists("go") {
@@ -8,6 +7,10 @@ pub fn run(ctx: &Ctx) {
         ctx.run_cmd("go", &["clean", "-testcache"]);
     }
 
+    // GOCACHE, the only "go-build" directory that is really Go's. The scan
+    // used to match any directory named go-build anywhere, on the name alone
+    // — the transient ones the toolchain leaves behind are named
+    // "go-build<random>" under TMPDIR, and the system section already sweeps
+    // those once they go cold.
     ctx.remove_dir(&ctx.home.join(".cache/go-build"));
-    find_dirs(&ctx.scan_root, &[], |_, name| name == "go-build").iter().for_each(|d| ctx.remove_dir(d));
 }

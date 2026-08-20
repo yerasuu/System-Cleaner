@@ -56,7 +56,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 | `aur` | AUR build cache (Arch only) |
 | `cpp` | Object files and build directories |
 | `rust` | `target/` dirs, `~/.cargo` registry cache |
-| `go` | Go build and module cache |
+| `go` | Go build and module cache (`go clean`, `~/.cache/go-build`) |
 | `node` | `node_modules`, npm/yarn/pnpm/bun caches, `.tsbuildinfo` |
 | `python` | `__pycache__`, `.pyc`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.tox`, `.egg-info`, pip/conda/uv/pixi caches |
 | `java` | Gradle, Maven, `target` dirs |
@@ -183,6 +183,7 @@ skipped, everything else still runs.
   | `_build` | `Build.PL`, `dune-project`, `dune` |
   | `.gradle` | `build.gradle[.kts]`, `settings.gradle[.kts]` |
   | `.bundle` | `Gemfile` |
+  | `.kotlin` | `build.gradle[.kts]`, `settings.gradle[.kts]` |
   | `.venv`, `venv`, `env` | `pyvenv.cfg` *inside* the dir (`--clean-venvs`) |
 
   | `node_modules` | `package.json`, `deno.json[c]`, `bun.lockb` or `pnpm-workspace.yaml` |
