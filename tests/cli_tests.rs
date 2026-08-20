@@ -140,3 +140,75 @@ fn container_volumes_are_not_pruned_without_the_flag() {
         assert!(stdout.contains("--volumes"), "flag ignored:\n{stdout}");
     }
 }
+
+#[test]
+fn widened_root_still_prompts_even_with_yes() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    let out = Command::new(bin())
+        .args(["--yes", "--section", "rust", "--root"])
+        .arg(scan.path())
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("Type 'yes' to continue"), "no prompt shown:\n{stdout}");
+    assert!(stdout.contains("Aborted."), "empty stdin should abort:\n{stdout}");
+    assert_eq!(out.status.code(), Some(1));
+}
+
+#[test]
+fn missing_root_directory_is_an_error() {
+    let home = tempfile::tempdir().unwrap();
+    let out = Command::new(bin())
+        .args(["--dry-run", "--root", "/definitely/not/here/xyz"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not a directory"));
+}
+
+#[test]
+fn dry_run_skips_the_home_size_scans() {
+    let home = tempfile::tempdir().unwrap();
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "misc"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("dry run — nothing was deleted"), "{stdout}");
+    assert!(!stdout.contains("Home dir before"), "sizes measured in dry run:\n{stdout}");
+}
+
+#[test]
+fn python_section_keeps_egg_info_under_site_packages() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    let project = scan.path().join("proj/mypkg.egg-info");
+    std::fs::create_dir_all(&project).unwrap();
+    // Installed-package metadata: removing it uninstalls the package as far
+    // as pip and importlib are concerned.
+    let installed = scan.path().join("venv/lib/python3.13/site-packages/mypkg.egg-info");
+    std::fs::create_dir_all(&installed).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "python", "--root"])
+        .arg(scan.path())
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(project.to_str().unwrap()), "project egg-info missed:\n{stdout}");
+    assert!(!stdout.contains(installed.to_str().unwrap()), "site-packages egg-info matched:\n{stdout}");
+}

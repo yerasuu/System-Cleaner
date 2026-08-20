@@ -149,3 +149,39 @@ fn rc_dump_redacts_secret_assignments() {
     assert_eq!(mask_secret("export PATH=$PATH:/opt/bin"), "export PATH=$PATH:/opt/bin");
     assert_eq!(mask_secret("eval \"$(direnv hook bash)\""), "eval \"$(direnv hook bash)\"");
 }
+
+#[test]
+fn command_exists_requires_the_execute_bit() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let fake = dir.path().join("definitely-not-a-real-tool");
+    fs::write(&fake, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let restore = std::env::var_os("PATH");
+    unsafe { std::env::set_var("PATH", dir.path()) };
+    let without_exec_bit = command_exists("definitely-not-a-real-tool");
+
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    let with_exec_bit = command_exists("definitely-not-a-real-tool");
+    if let Some(path) = restore {
+        unsafe { std::env::set_var("PATH", path) };
+    }
+
+    assert!(!without_exec_bit);
+    assert!(with_exec_bit);
+}
+
+#[test]
+fn older_than_separates_fresh_files_from_cold_ones() {
+    use std::time::Duration;
+    use system_cleaner::ctx::older_than;
+
+    let dir = tempdir().unwrap();
+    let fresh = dir.path().join("session.swp");
+    fs::write(&fresh, "swap").unwrap();
+
+    assert!(!older_than(&fresh, Duration::from_secs(7 * 24 * 3600)));
+    assert!(older_than(&fresh, Duration::ZERO));
+}
