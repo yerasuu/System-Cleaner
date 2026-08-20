@@ -489,3 +489,23 @@ fn arch_cache_trim_is_skipped_without_pacman_contrib() {
     assert!(stdout.contains("paccache not installed"), "cache trim not gated:\n{stdout}");
     assert!(!stdout.contains("paccache -r"), "paccache invoked anyway:\n{stdout}");
 }
+
+#[test]
+fn the_run_header_carries_a_timestamp_without_shelling_out() {
+    let home = tempfile::tempdir().unwrap();
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "misc"])
+        .env("HOME", home.path())
+        // No `date` reachable: the header must still be dated.
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let line = stdout.lines().find(|l| l.starts_with("Date: ")).expect("no Date line");
+    let stamp = line.trim_start_matches("Date: ");
+    assert!(stamp.ends_with(" UTC"), "not a UTC stamp: {stamp}");
+    // YYYY-MM-DD HH:MM:SS UTC
+    assert_eq!(stamp.len(), 23, "unexpected format: {stamp}");
+    assert!(stamp.starts_with("20"), "implausible year: {stamp}");
+}

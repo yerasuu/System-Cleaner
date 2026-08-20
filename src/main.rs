@@ -1,7 +1,6 @@
 use clap::Parser;
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::Command;
 use system_cleaner::ctx::{self, Ctx};
 use system_cleaner::sections;
 
@@ -63,6 +62,36 @@ struct Args {
     /// List available section ids and exit
     #[arg(long)]
     list_sections: bool,
+}
+
+/// UTC timestamp for the run header. Shelling out to `date` for this meant
+/// the header depended on PATH — the one thing the rest of the tool is
+/// careful never to trust.
+fn timestamp() -> String {
+    let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+        return "unknown".to_string();
+    };
+    let secs = now.as_secs();
+    let (year, month, day) = civil_from_days((secs / 86_400) as i64);
+    let (hour, minute, second) = (secs % 86_400 / 3600, secs % 3600 / 60, secs % 60);
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
+}
+
+/// Days since the epoch to a civil date, by Howard Hinnant's algorithm —
+/// shifting the year to start in March makes the leap day the last day of
+/// the year, which is what removes every special case from the arithmetic.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let shifted = days + 719_468;
+    let era = if shifted >= 0 { shifted } else { shifted - 146_096 } / 146_097;
+    let day_of_era = (shifted - era * 146_097) as u64;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * month_index + 2) / 5 + 1) as u32;
+    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 } as u32;
+    let year = year_of_era as i64 + era * 400 + i64::from(month <= 2);
+    (year, month, day)
 }
 
 fn header(title: &str) {
@@ -171,9 +200,7 @@ fn main() {
     }
     println!();
     println!("Linux Full Recursive Cleanup");
-    if let Ok(out) = Command::new("date").output() {
-        print!("Date: {}", String::from_utf8_lossy(&out.stdout));
-    }
+    println!("Date: {}", timestamp());
     println!(
         "User: {}  Home: {}",
         std::env::var("USER").unwrap_or_default(),
