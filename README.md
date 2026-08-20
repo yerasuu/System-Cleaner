@@ -32,7 +32,8 @@ need elevation call `sudo` themselves.
 | Flag | Description |
 |---|---|
 | `-n`, `--dry-run` | Print every action prefixed with `[DRY]`, execute nothing |
-| `-y`, `--yes` | Skip the confirmation prompt on a live run |
+| `-y`, `--yes` | Skip the confirmation prompt on a live run (`$HOME` scope only) |
+| `--force` | Skip the prompt when `--root` widens the search past `$HOME` |
 | `--clean-venvs` | Also remove Python virtualenvs (`.venv`, `venv`, `env`) |
 | `--prune-volumes` | Also pass `--volumes` to `docker`/`podman system prune` |
 | `--root <PATH>` | Widen the recursive artifact search beyond `$HOME` |
@@ -53,12 +54,12 @@ need elevation call `sudo` themselves.
 | `node` | `node_modules`, npm/yarn/pnpm/bun caches, `.tsbuildinfo` |
 | `python` | `__pycache__`, `.pyc`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.tox`, `.egg-info`, pip/conda/uv/pixi caches |
 | `java` | Gradle, Maven, `target` dirs |
-| `haskell` | Cabal and Stack caches |
+| `haskell` | `dist-newstyle`, `.stack-work`, ghcup garbage collection |
 | `zig` | `zig-cache`, `zig-out` |
 | `other` | Nim, D, OCaml, Crystal, Deno, Ruby, Dart/Flutter, Perl, .NET |
-| `editors` | Vim, Neovim, VS Code, JetBrains, Emacs, Helix |
+| `editors` | Vim, Neovim, VS Code, JetBrains, Emacs, Helix (swap/backup files only once 7 days cold) |
 | `env` | Orphaned tool dirs and stale shell config (reports only, never deletes) |
-| `system` | Journal logs, thumbnails, old `/tmp` and `/var/tmp` files, failed units |
+| `system` | Journal logs, thumbnails, `/tmp` and `/var/tmp` files untouched for 7 days, failed units |
 | `containers` | `docker`/`podman system prune` and builder prune |
 | `misc` | Browser and application caches |
 
@@ -75,7 +76,12 @@ By default the recursive search for build artifacts is rooted at `$HOME`.
 of what is passed:
 
 - The walk stays on one filesystem — no external drives, network shares or
-  tmpfs mounts.
+  tmpfs mounts. `$HOME` is the one exception: with `/home` on its own
+  partition, `--root /` would otherwise stop at the mount boundary and miss
+  it entirely, so it is walked as a second root.
+- A `--root` that does not exist is an error, not an empty run.
+- `-y` does not cover a widened root. That needs `--force`, so an unattended
+  script cannot wander past `$HOME` by inheriting a `-y` from somewhere.
 - `/proc`, `/sys`, `/dev`, `/run`, `/lost+found`, `/boot`, `/.snapshots`,
   `/timeshift`, `/var/lib/docker`, `/var/lib/containers`, `/var/lib/lxc` and
   `/var/lib/machines` are never descended into, matched by exact path so a
@@ -155,8 +161,23 @@ skipped, everything else still runs.
   deleting it uninstalls every globally installed CLI.
 - **Matched subtrees are not descended into.** A matched `node_modules` is
   removed whole; nested matches are never visited.
+- **Installed-package metadata survives.** An `.egg-info` under
+  `site-packages`/`dist-packages` is what pip and importlib read to know a
+  package is installed, so only the one in a project root is removed.
+- **Nothing depends on the working directory.** Every section works over the
+  scan root, so a run cleans the same thing wherever it is launched from.
 
 Everything else is deleted permanently. There is no undo.
+
+## Performance
+
+The scan root is walked **once** and every section queries the recorded
+entries in memory — a run used to traverse the tree around forty times, which
+`--root /` turned into an afternoon. The index is held for the life of the
+process, so a very wide root trades memory for that single pass.
+
+`--dry-run` also skips the two full `$HOME` size scans, since it has nothing
+to measure.
 
 ## Architecture
 
