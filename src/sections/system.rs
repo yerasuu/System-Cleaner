@@ -33,9 +33,17 @@ fn clean_old_temp_files(ctx: &Ctx, root: &Path) {
             continue;
         }
         let Ok(metadata) = entry.metadata() else { continue };
-        let Ok(accessed) = metadata.accessed() else { continue };
-        let Ok(accessed_since_epoch) = accessed.duration_since(SystemTime::UNIX_EPOCH) else { continue };
-        let Some(age) = now.checked_sub(accessed_since_epoch) else { continue };
+        // Most filesystems mount with relatime, so atime stops tracking reads
+        // within the same day — a file in active use can look untouched.
+        // Taking the newer of atime/mtime keeps those out of the sweep.
+        let touched = match (metadata.accessed(), metadata.modified()) {
+            (Ok(a), Ok(m)) => a.max(m),
+            (Ok(a), Err(_)) => a,
+            (Err(_), Ok(m)) => m,
+            (Err(_), Err(_)) => continue,
+        };
+        let Ok(touched_since_epoch) = touched.duration_since(SystemTime::UNIX_EPOCH) else { continue };
+        let Some(age) = now.checked_sub(touched_since_epoch) else { continue };
         if age >= TEMP_FILE_MAX_AGE {
             ctx.remove_file(entry.path());
         }
