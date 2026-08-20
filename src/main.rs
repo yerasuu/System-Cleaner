@@ -39,6 +39,12 @@ struct Args {
     #[arg(long)]
     prune_volumes: bool,
 
+    /// Also wipe ~/.m2/repository — off by default because it holds
+    /// artifacts installed locally with `mvn install` and nothing else has
+    /// a copy of those
+    #[arg(long)]
+    clean_maven_repo: bool,
+
     /// Required to skip the prompt when --root widens the search past $HOME;
     /// -y alone is not enough for that
     #[arg(long)]
@@ -104,7 +110,7 @@ fn main() {
     }
 
     let home = match std::env::var("HOME") {
-        Ok(h) => PathBuf::from(h),
+        Ok(h) => PathBuf::from(&h).canonicalize().unwrap_or_else(|_| PathBuf::from(h)),
         Err(_) => {
             eprintln!("$HOME is not set.");
             std::process::exit(1);
@@ -122,11 +128,19 @@ fn main() {
         std::process::exit(2);
     }
 
-    let scan_root = args.root.clone().unwrap_or_else(|| home.clone());
-    if !scan_root.is_dir() {
-        eprintln!("--root '{}' is not a directory.", scan_root.display());
-        std::process::exit(2);
-    }
+    let scan_root = match args.root.clone() {
+        // Canonical form matters: the system skip list and the mount-boundary
+        // check both compare exact paths, and "/home/u/.." or a symlinked
+        // root would slip past both.
+        Some(root) => match root.canonicalize() {
+            Ok(canonical) if canonical.is_dir() => canonical,
+            _ => {
+                eprintln!("--root '{}' is not a directory.", root.display());
+                std::process::exit(2);
+            }
+        },
+        None => home.clone(),
+    };
     // With /home on its own partition a `--root /` walk stops at the mount
     // boundary; walk.rs picks $HOME up as a second root in that case.
     system_cleaner::walk::set_extra_root(home.clone());
@@ -162,6 +176,8 @@ fn main() {
         dry_run: args.dry_run,
         clean_venvs: args.clean_venvs,
         prune_volumes: args.prune_volumes,
+        clean_maven_repo: args.clean_maven_repo,
+        skipped_foreign: std::sync::atomic::AtomicUsize::new(0),
     };
 
     // Dry-run changes nothing, so the two full home scans would only print
@@ -194,6 +210,13 @@ fn main() {
         println!("  Freed (approx): {} MB", freed / 1024 / 1024);
     } else {
         println!("Summary: dry run — nothing was deleted, no sizes measured.");
+    }
+    let skipped = ctx.skipped_foreign.load(std::sync::atomic::Ordering::Relaxed);
+    if skipped > 0 {
+        println!(
+            "  Skipped: {skipped} path(s) owned by another user (e.g. left behind by a"
+        );
+        println!("           container running as root) — rerun those with sudo yourself.");
     }
     println!();
     println!("Note: System-level frees (journal, pacman cache, /tmp) are not reflected here.");
