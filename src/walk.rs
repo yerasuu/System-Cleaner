@@ -45,6 +45,19 @@ const SYSTEM_SKIP_PATHS: &[&str] = &[
     "/media",
 ];
 
+/// The same storage, rootless. Podman and Docker keep per-user image layers
+/// under $HOME, and a flatpak app's data tree is the same kind of place: full
+/// of paths that look like build artifacts but belong to an installed image
+/// or application. Matched as a path suffix, since $HOME is wherever the user
+/// happens to live.
+const HOME_SKIP_SUFFIXES: &[&str] = &[
+    ".local/share/containers",
+    ".local/share/docker",
+    ".local/share/lxc",
+    ".local/share/flatpak",
+    ".var/app",
+];
+
 /// Every path under a scanned root, in depth-first pre-order, paired with
 /// whether it is a directory.
 type Entries = &'static [(PathBuf, bool)];
@@ -106,6 +119,7 @@ fn walk_one(root: &Path) -> Vec<(PathBuf, bool)> {
             let name = entry.file_name().to_string_lossy();
             if SYSTEM_SKIP_PATHS.contains(&path.to_string_lossy().as_ref())
                 || ALWAYS_SKIP.contains(&name.as_ref())
+                || HOME_SKIP_SUFFIXES.iter().any(|suffix| path.ends_with(suffix))
             {
                 it.skip_current_dir();
                 continue;

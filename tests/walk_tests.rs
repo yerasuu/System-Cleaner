@@ -148,3 +148,20 @@ fn find_dirs_never_descends_into_a_btrfs_snapshot() {
 
     assert_eq!(hits, vec![root.path().join("proj/target")]);
 }
+
+#[test]
+fn find_dirs_never_descends_into_rootless_container_storage() {
+    let root = tempdir().unwrap();
+    // Rootless podman keeps image layers here, and a layer carries the
+    // image's own build artifacts — deleting one corrupts the image.
+    let layer = root.path().join(".local/share/containers/storage/overlay/abc/diff/app");
+    fs::create_dir_all(layer.join("target")).unwrap();
+    fs::write(layer.join("Cargo.toml"), "[package]\n").unwrap();
+    // Flatpak per-app data is the same kind of tree.
+    fs::create_dir_all(root.path().join(".var/app/com.example.App/cache/target")).unwrap();
+    fs::create_dir_all(root.path().join("proj/target")).unwrap();
+
+    let hits = find_dirs(root.path(), &[], |_, name| name == "target");
+
+    assert_eq!(hits, vec![root.path().join("proj/target")]);
+}
