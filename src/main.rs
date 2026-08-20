@@ -31,6 +31,13 @@ struct Args {
     #[arg(long, value_name = "PATH")]
     root: Option<PathBuf>,
 
+    /// Also prune container volumes (docker/podman `system prune
+    /// --volumes`). Off by default: prune removes every volume no running
+    /// container references, named ones included, so a stopped project's
+    /// database volume would be deleted with it.
+    #[arg(long)]
+    prune_volumes: bool,
+
     /// Run only these sections (by id) instead of all of them
     #[arg(long = "section", value_name = "ID")]
     sections: Vec<String>,
@@ -67,13 +74,11 @@ fn confirm_or_exit(scan_root: &PathBuf, home: &PathBuf) {
     }
 }
 
+/// Reads the uid directly instead of shelling out to `id`: an empty or
+/// hostile PATH made the old check fail open, and running as root turns off
+/// the ownership guard that keeps removals inside your own files.
 fn is_root() -> bool {
-    Command::new("id")
-        .arg("-u")
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
-        .unwrap_or(false)
+    ctx::current_uid() == Some(0)
 }
 
 fn main() {
@@ -99,6 +104,17 @@ fn main() {
             std::process::exit(1);
         }
     };
+
+    // A typo like `--section rustt` used to filter down to nothing and exit
+    // 0, which reads exactly like a successful cleanup that freed nothing.
+    let unknown: Vec<&String> =
+        args.sections.iter().filter(|id| !registry.iter().any(|s| s.id == id.as_str())).collect();
+    if !unknown.is_empty() {
+        let names: Vec<&str> = unknown.iter().map(|s| s.as_str()).collect();
+        eprintln!("Unknown section id(s): {}", names.join(", "));
+        eprintln!("Run --list-sections to see the available ids.");
+        std::process::exit(2);
+    }
 
     let scan_root = args.root.clone().unwrap_or_else(|| home.clone());
 
@@ -128,6 +144,7 @@ fn main() {
         scan_root: scan_root.clone(),
         dry_run: args.dry_run,
         clean_venvs: args.clean_venvs,
+        prune_volumes: args.prune_volumes,
     };
 
     let before_size = ctx::dir_size(&home);

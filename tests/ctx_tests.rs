@@ -3,7 +3,13 @@ use system_cleaner::ctx::{command_exists, dir_size, Ctx};
 use tempfile::tempdir;
 
 fn ctx(dry_run: bool) -> Ctx {
-    Ctx { home: std::path::PathBuf::new(), scan_root: std::path::PathBuf::new(), dry_run, clean_venvs: false }
+    Ctx {
+        home: std::path::PathBuf::new(),
+        scan_root: std::path::PathBuf::new(),
+        dry_run,
+        clean_venvs: false,
+        prune_volumes: false,
+    }
 }
 
 #[test]
@@ -129,4 +135,17 @@ fn remove_file_skips_paths_owned_by_another_user() {
     ctx(false).remove_file(root_owned);
 
     assert!(root_owned.exists());
+}
+
+#[test]
+fn rc_dump_redacts_secret_assignments() {
+    use system_cleaner::sections::environments::mask_secret;
+
+    assert_eq!(
+        mask_secret("export ANTHROPIC_API_KEY=sk-ant-123"),
+        "export ANTHROPIC_API_KEY=<redacted>"
+    );
+    assert_eq!(mask_secret("export GH_TOKEN=ghp_abc"), "export GH_TOKEN=<redacted>");
+    assert_eq!(mask_secret("export PATH=$PATH:/opt/bin"), "export PATH=$PATH:/opt/bin");
+    assert_eq!(mask_secret("eval \"$(direnv hook bash)\""), "eval \"$(direnv hook bash)\"");
 }

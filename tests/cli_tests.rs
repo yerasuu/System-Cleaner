@@ -78,3 +78,65 @@ fn rust_section_only_matches_target_dirs_next_to_a_cargo_toml() {
         "matched a 'target' dir with no sibling Cargo.toml in:\n{stdout}"
     );
 }
+
+#[test]
+fn unknown_section_id_fails_instead_of_running_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "rustt"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("rustt"), "error should name the bad id:\n{stderr}");
+}
+
+#[test]
+fn node_section_skips_the_global_install_prefix() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    let project = scan.path().join("app/node_modules");
+    std::fs::create_dir_all(&project).unwrap();
+    // nvm/npm global layout: <prefix>/lib/node_modules holds every globally
+    // installed CLI, so it must survive.
+    let global = scan.path().join("versions/node/v20/lib/node_modules");
+    std::fs::create_dir_all(&global).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "node", "--root"])
+        .arg(scan.path())
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(project.to_str().unwrap()), "project node_modules missed:\n{stdout}");
+    assert!(!stdout.contains(global.to_str().unwrap()), "global node_modules matched:\n{stdout}");
+}
+
+#[test]
+fn container_volumes_are_not_pruned_without_the_flag() {
+    let home = tempfile::tempdir().unwrap();
+    let without = Command::new(bin())
+        .args(["--dry-run", "--section", "containers"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&without.stdout).contains("--volumes"));
+
+    let with = Command::new(bin())
+        .args(["--dry-run", "--section", "containers", "--prune-volumes"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&with.stdout);
+    // Only asserted when a container runtime is actually installed; the
+    // section prints nothing at all otherwise.
+    if stdout.contains("system prune") {
+        assert!(stdout.contains("--volumes"), "flag ignored:\n{stdout}");
+    }
+}

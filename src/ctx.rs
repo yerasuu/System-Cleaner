@@ -16,6 +16,10 @@ pub struct Ctx {
     pub scan_root: PathBuf,
     pub dry_run: bool,
     pub clean_venvs: bool,
+    /// Opt-in for `docker/podman system prune --volumes`. Off by default:
+    /// prune removes every volume no running container references, named
+    /// ones included, so a stopped project's database volume goes with it.
+    pub prune_volumes: bool,
 }
 
 impl Ctx {
@@ -83,7 +87,7 @@ impl Ctx {
 /// pulling in libc just for `getuid()`. `None` when /proc is unavailable, in
 /// which case ownership checks are skipped rather than blocking every
 /// removal.
-fn current_uid() -> Option<u32> {
+pub fn current_uid() -> Option<u32> {
     static UID: OnceLock<Option<u32>> = OnceLock::new();
     *UID.get_or_init(|| std::fs::metadata("/proc/self").ok().map(|m| m.uid()))
 }
