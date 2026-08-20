@@ -8,12 +8,20 @@ pub fn run(ctx: &Ctx) {
     // pkg section just applied with paccache.
     if command_exists("yay") {
         ctx.run_cmd("yay", &["-Sc", "--aur", "--noconfirm"]);
-        ctx.remove_dir(&ctx.home.join(".cache/yay"));
     } else if command_exists("paru") {
         ctx.run_cmd("paru", &["-Sc", "--aur", "--noconfirm"]);
-        ctx.remove_dir(&ctx.home.join(".cache/paru"));
     } else {
         println!("No AUR helper (yay/paru) found.");
+    }
+
+    // Only the cache of a helper that is gone gets removed wholesale. The
+    // installed one just cleaned up after itself and deliberately kept the
+    // clones of packages still installed — those are what it diffs against
+    // on the next update, and blowing them away would only force a re-clone.
+    for helper in ["yay", "paru"] {
+        if !command_exists(helper) {
+            ctx.remove_dir(&ctx.home.join(".cache").join(helper));
+        }
     }
 
     // makepkg source/package leftovers — scoped to the AUR helper cache
