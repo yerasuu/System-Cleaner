@@ -1,22 +1,46 @@
 use crate::ctx::{Ctx, command_exists};
-use crate::walk::{find_dirs, find_files};
+use crate::walk::{find_dirs, find_files, parent_has_marker};
+
+/// Application data trees. A node_modules in here belongs to installed
+/// software that vendors its own dependencies — a VS Code extension, an
+/// Electron app's native modules — not to a project of yours. `npm install`
+/// cannot bring those back: the application itself has to be reinstalled.
+const APP_DATA: &[&str] = &[
+    ".config",
+    ".local",
+    ".cache",
+    ".var",
+    ".vscode",
+    ".vscode-oss",
+    ".vscode-server",
+    "snap",
+];
+
+/// Files that mark the parent as a real project root. Without one of them a
+/// node_modules is vendored payload rather than something a package manager
+/// can reinstall from a manifest.
+const PROJECT_MARKERS: &[&str] =
+    &["package.json", "deno.json", "deno.jsonc", "bun.lockb", "pnpm-workspace.yaml"];
 
 /// True for the layouts package managers use to hold *globally* installed
 /// CLIs, where removing node_modules uninstalls every one of them:
 /// `<prefix>/lib/node_modules` (npm, nvm, fnm) and the `global/` trees pnpm
 /// (`~/.local/share/pnpm/global/5/node_modules`) and yarn
-/// (`~/.config/yarn/global/node_modules`) use.
+/// (`~/.config/yarn/global/node_modules`) use. Yarn writes a package.json
+/// into that global dir, so the project-marker check alone would match it.
 fn is_global_store(path: &std::path::Path) -> bool {
     let mut ancestors: Vec<&str> =
         path.components().filter_map(|c| c.as_os_str().to_str()).collect();
     ancestors.pop(); // the node_modules component itself
-    ancestors.last() == Some(&"lib") || ancestors.iter().any(|c| *c == "global")
+    ancestors.last() == Some(&"lib") || ancestors.contains(&"global")
 }
 
 pub fn run(ctx: &Ctx) {
-    find_dirs(&ctx.scan_root, &[], |p, name| name == "node_modules" && !is_global_store(p))
-        .iter()
-        .for_each(|d| ctx.remove_dir(d));
+    find_dirs(&ctx.scan_root, APP_DATA, |p, name| {
+        name == "node_modules" && !is_global_store(p) && parent_has_marker(p, PROJECT_MARKERS)
+    })
+    .iter()
+    .for_each(|d| ctx.remove_dir(d));
 
     if command_exists("npm") {
         ctx.run_cmd("npm", &["cache", "clean", "--force"]);
@@ -37,7 +61,8 @@ pub fn run(ctx: &Ctx) {
 
     ctx.remove_dir(&ctx.home.join(".bun/install/cache"));
 
-    find_files(&ctx.scan_root, &["node_modules"], |_, name| name.ends_with(".tsbuildinfo"))
+    let skip: Vec<&str> = APP_DATA.iter().copied().chain(["node_modules"]).collect();
+    find_files(&ctx.scan_root, &skip, |_, name| name.ends_with(".tsbuildinfo"))
         .iter()
         .for_each(|f| ctx.remove_file(f));
 }

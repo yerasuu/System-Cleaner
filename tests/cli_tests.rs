@@ -100,6 +100,7 @@ fn node_section_skips_the_global_install_prefix() {
 
     let project = scan.path().join("app/node_modules");
     std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(scan.path().join("app/package.json"), "{}").unwrap();
     // nvm/npm global layout: <prefix>/lib/node_modules holds every globally
     // installed CLI, so it must survive.
     let global = scan.path().join("versions/node/v20/lib/node_modules");
@@ -224,6 +225,10 @@ fn node_section_keeps_pnpm_and_yarn_global_stores() {
     for dir in [&project, &pnpm, &yarn] {
         std::fs::create_dir_all(dir).unwrap();
     }
+    std::fs::write(scan.path().join("app/package.json"), "{}").unwrap();
+    // Yarn's global dir carries a package.json of its own, so the marker
+    // check alone would not save it.
+    std::fs::write(scan.path().join("config/yarn/global/package.json"), "{}").unwrap();
 
     let out = Command::new(bin())
         .args(["--dry-run", "--section", "node", "--root"])
@@ -259,4 +264,38 @@ fn root_is_canonicalized_before_use() {
         stdout.contains(&format!("Scan root: {}", canonical.display())),
         "root not canonicalized:\n{stdout}"
     );
+}
+
+#[test]
+fn node_section_keeps_dependencies_vendored_by_installed_apps() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    let project = scan.path().join("app/node_modules");
+    // A VS Code extension and an Electron app ship their dependencies inside
+    // their own data dir, complete with a package.json — nothing reinstalls
+    // those short of reinstalling the application.
+    let extension = scan.path().join(".vscode/extensions/some.ext-1.0.0/node_modules");
+    let electron = scan.path().join(".config/discord/modules/mod-1/node_modules");
+    // No manifest beside it at all: vendored payload, not a project.
+    let unmarked = scan.path().join("payload/node_modules");
+    for dir in [&project, &extension, &electron, &unmarked] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.parent().unwrap().join("package.json"), "{}").unwrap();
+    }
+    std::fs::remove_file(unmarked.parent().unwrap().join("package.json")).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "node", "--root"])
+        .arg(scan.path())
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(project.to_str().unwrap()), "project missed:\n{stdout}");
+    for kept in [&extension, &electron, &unmarked] {
+        assert!(!stdout.contains(kept.to_str().unwrap()), "matched {}: \n{stdout}", kept.display());
+    }
 }
