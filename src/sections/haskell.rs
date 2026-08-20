@@ -3,7 +3,9 @@ use crate::walk::{find_dirs, parent_has_marker};
 
 pub fn run(ctx: &Ctx) {
     if command_exists("stack") {
-        ctx.run_cmd("stack", &["clean", "--workdir"]);
+        // --full wipes .stack-work entirely; "--workdir" is a value-taking
+        // global flag and errored out on every run.
+        ctx.run_cmd("stack", &["clean", "--full"]);
     }
     if command_exists("cabal") {
         ctx.run_cmd("cabal", &["clean"]);
