@@ -212,3 +212,51 @@ fn python_section_keeps_egg_info_under_site_packages() {
     assert!(stdout.contains(project.to_str().unwrap()), "project egg-info missed:\n{stdout}");
     assert!(!stdout.contains(installed.to_str().unwrap()), "site-packages egg-info matched:\n{stdout}");
 }
+
+#[test]
+fn node_section_keeps_pnpm_and_yarn_global_stores() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    let project = scan.path().join("app/node_modules");
+    let pnpm = scan.path().join("share/pnpm/global/5/node_modules");
+    let yarn = scan.path().join("config/yarn/global/node_modules");
+    for dir in [&project, &pnpm, &yarn] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "node", "--root"])
+        .arg(scan.path())
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(project.to_str().unwrap()), "project missed:\n{stdout}");
+    assert!(!stdout.contains(pnpm.to_str().unwrap()), "pnpm global matched:\n{stdout}");
+    assert!(!stdout.contains(yarn.to_str().unwrap()), "yarn global matched:\n{stdout}");
+}
+
+#[test]
+fn root_is_canonicalized_before_use() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(scan.path().join("sub")).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "misc", "--root"])
+        .arg(scan.path().join("sub/.."))
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let canonical = scan.path().canonicalize().unwrap();
+    assert!(
+        stdout.contains(&format!("Scan root: {}", canonical.display())),
+        "root not canonicalized:\n{stdout}"
+    );
+}

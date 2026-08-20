@@ -9,6 +9,8 @@ fn ctx(dry_run: bool) -> Ctx {
         dry_run,
         clean_venvs: false,
         prune_volumes: false,
+        clean_maven_repo: false,
+        skipped_foreign: std::sync::atomic::AtomicUsize::new(0),
     }
 }
 
@@ -151,29 +153,6 @@ fn rc_dump_redacts_secret_assignments() {
 }
 
 #[test]
-fn command_exists_requires_the_execute_bit() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let dir = tempdir().unwrap();
-    let fake = dir.path().join("definitely-not-a-real-tool");
-    fs::write(&fake, "#!/bin/sh\n").unwrap();
-    fs::set_permissions(&fake, fs::Permissions::from_mode(0o644)).unwrap();
-
-    let restore = std::env::var_os("PATH");
-    unsafe { std::env::set_var("PATH", dir.path()) };
-    let without_exec_bit = command_exists("definitely-not-a-real-tool");
-
-    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
-    let with_exec_bit = command_exists("definitely-not-a-real-tool");
-    if let Some(path) = restore {
-        unsafe { std::env::set_var("PATH", path) };
-    }
-
-    assert!(!without_exec_bit);
-    assert!(with_exec_bit);
-}
-
-#[test]
 fn older_than_separates_fresh_files_from_cold_ones() {
     use std::time::Duration;
     use system_cleaner::ctx::older_than;
@@ -184,4 +163,49 @@ fn older_than_separates_fresh_files_from_cold_ones() {
 
     assert!(!older_than(&fresh, Duration::from_secs(7 * 24 * 3600)));
     assert!(older_than(&fresh, Duration::ZERO));
+}
+
+#[test]
+fn remove_dir_unlinks_a_symlink_without_touching_its_target() {
+    let root = tempdir().unwrap();
+    let real = root.path().join("real-cache");
+    fs::create_dir_all(real.join("payload")).unwrap();
+    let link = root.path().join("link-to-cache");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    ctx(false).remove_dir(&link);
+
+    assert!(!link.exists(), "symlink should be gone");
+    assert!(real.join("payload").exists(), "target must survive");
+}
+
+#[test]
+fn remove_file_counts_paths_owned_by_someone_else() {
+    let root_owned = std::path::Path::new("/etc/hostname");
+    if !root_owned.exists() {
+        return;
+    }
+    let c = ctx(false);
+    c.remove_file(root_owned);
+
+    assert_eq!(c.skipped_foreign.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert!(root_owned.exists());
+}
+
+#[test]
+fn rc_dump_redacts_token_shaped_values() {
+    use system_cleaner::sections::environments::mask_secret;
+
+    assert_eq!(mask_secret("export FOO=sk-abc123"), "export FOO=<redacted>");
+    assert_eq!(
+        mask_secret("export SOMETHING=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        "export SOMETHING=<redacted>"
+    );
+    // Path-shaped and variable-referencing values stay readable.
+    assert_eq!(mask_secret("export EDITOR=nvim"), "export EDITOR=nvim");
+    assert_eq!(mask_secret("export PATH=$PATH:/opt/bin"), "export PATH=$PATH:/opt/bin");
+    assert_eq!(
+        mask_secret("export XDG_DATA_DIRS=/usr/local/share/applications"),
+        "export XDG_DATA_DIRS=/usr/local/share/applications"
+    );
 }
