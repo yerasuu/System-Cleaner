@@ -23,25 +23,33 @@ run() {
 }
 
 run_rm() {
-  # rm -rf wrapper that respects dry-run
+  # rm -rf wrapper that respects dry-run (no eval — direct rm)
   local target="$1"
   if [[ -e "$target" ]]; then
-    run "rm -rf '$target'"
+    if [[ "$DRY_RUN" == "--dry-run" ]]; then
+      echo "[DRY] rm -rf '$target'"
+    else
+      echo "[RUN] rm -rf '$target'"
+      rm -rf -- "$target"
+    fi
   fi
 }
 
 run_fd() {
   # fd-based recursive deletion wrapper
-  # $1 = fd arguments, $2 = action (rm or rm -rf)
+  # $1 = fd flags+pattern, $2 = action (rm or rm -rf), $3 = search path (default: $HOME)
+  # -I disables .gitignore/hidden-ignore filtering so build artifacts inside
+  # git repos aren't silently skipped.
   local fd_args="$1"
   local action="$2"
+  local search_path="${3:-$HOME}"
   if command -v fd &>/dev/null; then
     if [[ "$DRY_RUN" == "--dry-run" ]]; then
-      eval "fd $fd_args" | while read -r f; do
+      eval "fd -I $fd_args '$search_path'" | while read -r f; do
         echo "[DRY] $action '$f'"
       done
     else
-      eval "fd $fd_args" | while read -r f; do
+      eval "fd -I $fd_args '$search_path'" | while read -r f; do
         echo "[RUN] $action '$f'"
         $action "$f"
       done
@@ -86,7 +94,19 @@ echo "Arch Linux Full Recursive Cleanup"
 echo "Date: $(date)"
 echo "User: $USER  Home: $HOME"
 
+if [[ "$DRY_RUN" != "--dry-run" ]]; then
+  echo
+  echo "This will PERMANENTLY delete caches, build artifacts, node_modules,"
+  echo "target/ dirs, and prune docker/podman across your entire \$HOME."
+  read -r -p "Type 'yes' to continue: " confirm
+  if [[ "$confirm" != "yes" ]]; then
+    echo "Aborted."
+    exit 1
+  fi
+fi
+
 before_size=$(du -sb "$HOME" 2>/dev/null | awk '{print $1}')
+before_size="${before_size:-0}"
 
 # ── 1. Pacman: orphans + cache ───────────────────────────────────────
 
@@ -120,16 +140,22 @@ else
   echo "No AUR helper (yay/paru) found."
 fi
 
-# makepkg source leftovers
-run_fd "-t d -H -E 'node_modules' '^src$'" "rm -rf"
-run_fd "-t f -H -E 'node_modules' -e pkg.tar -e src.tar" "rm"
+# makepkg source leftovers — scoped to AUR helper cache only.
+# NOTE: this used to match any dir named "src" anywhere under $HOME, which
+# would delete real project source trees ("src" is an extremely common
+# directory name). Confined to ~/.cache/yay and ~/.cache/paru, the only
+# places makepkg actually extracts sources/builds packages.
+for cache_dir in "$HOME/.cache/yay" "$HOME/.cache/paru"; do
+  run_find "$cache_dir" "rm -rf" '-mindepth 2 -maxdepth 2 -type d -name "src"'
+  run_find "$cache_dir" "rm" '-type f \( -name "*.pkg.tar.*" -o -name "*.src.tar.*" \)'
+done
 
 # ── 3. C / C++ / Make / CMake ────────────────────────────────────────
 
 header "3. C/C++ — Object Files & Build Directories"
 
 # Recursively delete .o, .so, .a, .ko, .obj files under HOME
-run_fd "-H -E 'node_modules' -e o -e obj -e ko" "rm"
+run_fd "-H -E 'node_modules' -e o -e obj -e ko ." "rm" "$HOME"
 # Shared/static libs in build contexts only (not system libs)
 run_find "$HOME" "rm" '-name "*.a" -path "*/build/*"'
 run_find "$HOME" "rm" '-name "*.so" -path "*/build/*"'
@@ -139,7 +165,7 @@ run_find "$HOME" "rm" '-name "CMakeCache.txt"'
 run_find "$HOME" "rm" '-name "cmake_install.cmake"'
 run_find "$HOME" "rm" '-name "CTestTestfile.cmake"'
 run_find "$HOME" "rm -rf" '-type d -name "CMakeFiles"'
-run_find "$HOME" "rm -rf" '-type d -name "cmake-build-*'"
+run_find "$HOME" "rm -rf" '-type d -name "cmake-build-*"'
 run_find "$HOME" "rm -rf" '-type d -name "build" -path "*/projects/*"'
 run_find "$HOME" "rm -rf" '-type d -name "Build"'
 
@@ -203,7 +229,7 @@ run_rm "$HOME/.local/share/pnpm/store"
 run_rm "$HOME/.bun/install/cache"
 
 # .tsbuildinfo files
-run_fd "-H -E 'node_modules' -e tsbuildinfo" "rm"
+run_fd "-H -E 'node_modules' -e tsbuildinfo ." "rm" "$HOME"
 
 # ── 7. Python ─────────────────────────────────────────────────────────
 
@@ -354,23 +380,34 @@ run_rm "$HOME/.cache/helix"
 
 header "13. Environments — Removed tool dirs & stale configs"
 
-# Common leftover dirs from uninstalled tools
-for tooldir in \
-  "$HOME/.nvm" \
-  "$HOME/.pyenv" \
-  "$HOME/.rbenv" \
-  "$HOME/.asdf" \
-  "$HOME/.rustup" \
-  "$HOME/.cargo" \
-  "$HOME/.conda" \
-  "$HOME/miniconda3" \
-  "$HOME/anaconda3" \
-  "$HOME/.deno" \
-  "$HOME/.fnm" \
-  "$HOME/.volta" \
-  "$HOME/.meteor" \
-  "$HOME/.slimerjs" \
-  "$HOME/.gem"; do
+# Dirs paired with the command that owns them — only flagged when that
+# command is NOT on PATH (i.e. genuinely orphaned, not just idle).
+# Previously this flagged .cargo/.gem/.rustup etc. even when the tool is
+# actively installed and used elsewhere in this script.
+declare -A tool_cmds=(
+  ["$HOME/.nvm"]="nvm"
+  ["$HOME/.pyenv"]="pyenv"
+  ["$HOME/.rbenv"]="rbenv"
+  ["$HOME/.asdf"]="asdf"
+  ["$HOME/.rustup"]="rustup"
+  ["$HOME/.cargo"]="cargo"
+  ["$HOME/.conda"]="conda"
+  ["$HOME/.deno"]="deno"
+  ["$HOME/.fnm"]="fnm"
+  ["$HOME/.volta"]="volta"
+  ["$HOME/.gem"]="gem"
+)
+for tooldir in "${!tool_cmds[@]}"; do
+  cmd="${tool_cmds[$tooldir]}"
+  if [[ -d "$tooldir" ]] && ! command -v "$cmd" &>/dev/null; then
+    echo "Found: $tooldir (command '$cmd' not on PATH — likely uninstalled)"
+    echo "  → Uncomment the next line to remove:"
+    # run_rm "$tooldir"
+  fi
+done
+
+# Dirs with no single owning command — always manual review.
+for tooldir in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/.meteor" "$HOME/.slimerjs"; do
   if [[ -d "$tooldir" ]]; then
     echo "Found: $tooldir (exists but may still be in use)"
     echo "  → Uncomment the next line to remove:"
@@ -446,6 +483,7 @@ run_rm "$HOME/.cache/thumbnails"
 header "CLEANUP COMPLETE"
 
 after_size=$(du -sb "$HOME" 2>/dev/null | awk '{print $1}')
+after_size="${after_size:-0}"
 freed=$(( (before_size - after_size) ))
 freed_mb=$(( freed / 1024 / 1024 ))
 
