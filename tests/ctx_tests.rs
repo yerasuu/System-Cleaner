@@ -340,3 +340,30 @@ fn rc_dump_redacts_fish_style_assignments() {
     // POSIX syntax still goes through the assignment scanner.
     assert_eq!(mask_rc_line("export GH_TOKEN=ghp_abc"), "export GH_TOKEN=<redacted>");
 }
+
+#[test]
+fn partial_downloads_are_split_into_files_and_directories() {
+    use system_cleaner::sections::distro::arch::pkg::stale_partial_downloads;
+
+    let cache = tempdir().unwrap();
+    // pacman 7 downloads into a directory per transfer; older versions left a
+    // plain file. An interrupted transfer can leave either behind.
+    let stale_dir = cache.path().join("download-kiASbJ");
+    let stale_file = cache.path().join("download-old");
+    let fresh_dir = cache.path().join("download-inflight");
+    fs::create_dir(&stale_dir).unwrap();
+    fs::write(&stale_file, "partial").unwrap();
+    fs::create_dir(&fresh_dir).unwrap();
+    // A real package must never be in either batch.
+    fs::write(cache.path().join("ripgrep-14.1.1-1-x86_64.pkg.tar.zst"), "pkg").unwrap();
+
+    let hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(6 * 3600);
+    let stamp = filetime(hours_ago);
+    set_times(&stale_dir, stamp.clone());
+    set_times(&stale_file, stamp);
+
+    let (files, dirs) = stale_partial_downloads(cache.path());
+
+    assert_eq!(files, vec![stale_file.to_string_lossy().into_owned()]);
+    assert_eq!(dirs, vec![stale_dir.to_string_lossy().into_owned()]);
+}

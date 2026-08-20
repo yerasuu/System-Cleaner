@@ -1,5 +1,5 @@
 use crate::ctx::{command_exists, Ctx};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 /// A partial download younger than this may belong to a transfer that is
@@ -63,8 +63,8 @@ fn remove_orphans(ctx: &Ctx) {
 /// pacman leaves partial downloads ("download-XXXXXX") in its cache when a
 /// transfer is interrupted; paccache and `pacman -Sc` then fail on each one
 /// with "could not open file ...: Error reading fd 7". They belong to no
-/// package and nothing can resume them, so clear them first. Root-owned,
-/// hence sudo + a real argv (never a shell glob).
+/// package and nothing can resume them, so clear them first. Owned by the
+/// alpm user, hence sudo + a real argv (never a shell glob).
 fn remove_partial_downloads(ctx: &Ctx) {
     // pacman holds this lock for the whole transaction; if it exists another
     // pacman is running and its in-flight downloads are not ours to delete.
@@ -73,21 +73,44 @@ fn remove_partial_downloads(ctx: &Ctx) {
         return;
     }
 
-    let cache = Path::new("/var/cache/pacman/pkg");
+    let (files, dirs) = stale_partial_downloads(Path::new("/var/cache/pacman/pkg"));
+    ctx.run_cmd_batched("sudo", &["rm", "-f"], &files);
+    // pacman 7 downloads into a directory per transfer, so an interrupted one
+    // leaves `download-XXXXXX/` behind, not a file — `rm -f` on it fails with
+    // "Is a directory" and the leftover survives every run.
+    ctx.run_cmd_batched("sudo", &["rm", "-rf"], &dirs);
+}
+
+/// The stale `download-*` leftovers in `cache`, split by what `rm` needs:
+/// plain files first, directories second. Split rather than running `rm -rf`
+/// over everything, so recursive removal only ever reaches an entry that was
+/// checked to be a directory.
+///
+/// `DirEntry::file_type` does not follow symlinks, so a link is classified as
+/// a link and lands in the `-f` batch, which unlinks it without touching
+/// whatever it points at.
+pub fn stale_partial_downloads(cache: &Path) -> (Vec<String>, Vec<String>) {
     let Ok(entries) = std::fs::read_dir(cache) else {
-        return;
+        return (Vec::new(), Vec::new());
     };
-    let stale: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_string_lossy().starts_with("download-"))
-        .filter(is_stale)
-        .map(|e| e.path())
-        .collect();
-    if stale.is_empty() {
-        return;
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with("download-") {
+            continue;
+        }
+        if !is_stale(&entry) {
+            continue;
+        }
+        let path = entry.path().to_string_lossy().into_owned();
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => dirs.push(path),
+            Ok(_) => files.push(path),
+            // Unreadable type: leave it alone rather than guess at `rm -rf`.
+            Err(_) => {}
+        }
     }
-    let paths: Vec<String> = stale.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    ctx.run_cmd_batched("sudo", &["rm", "-f"], &paths);
+    (files, dirs)
 }
 
 fn is_stale(entry: &std::fs::DirEntry) -> bool {
