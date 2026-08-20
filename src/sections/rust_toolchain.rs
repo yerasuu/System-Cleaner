@@ -9,7 +9,9 @@ pub fn run(ctx: &Ctx) {
     ctx.remove_dir(&ctx.home.join(".cargo/registry/src"));
     ctx.remove_dir(&ctx.home.join(".cargo/git/checkouts"));
 
-    if command_exists("cargo") {
+    // `cargo cache` comes from the cargo-cache crate — gating on `cargo`
+    // alone meant a guaranteed warning on every machine without it.
+    if command_exists("cargo-cache") {
         ctx.run_cmd("cargo", &["cache", "-a"]);
     }
 }
