@@ -6,6 +6,10 @@ use walkdir::WalkDir;
 
 const TEMP_FILE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 
+/// Sweep every file under `root` that has not been touched in
+/// `TEMP_FILE_MAX_AGE`, then the directories the sweep left empty. Public so
+/// a test can point it somewhere other than /tmp.
+///
 /// Log/service cleanup is distro/init-specific and lives in each
 /// `distro::<name>::init` module — thumbnails and /tmp are universal.
 pub fn run(ctx: &Ctx) {
@@ -24,19 +28,29 @@ pub fn run(ctx: &Ctx) {
     clean_old_temp_files(ctx, Path::new("/var/tmp"));
 }
 
-fn clean_old_temp_files(ctx: &Ctx, root: &Path) {
+pub fn clean_old_temp_files(ctx: &Ctx, root: &Path) {
     let Ok(now) = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) else {
         return;
     };
-    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    // Directory ages are captured on the way down, before anything is
+    // deleted: removing the files inside a directory bumps its mtime to now,
+    // so a check after the sweep would call every emptied directory fresh.
+    let mut stale_dirs: Vec<std::path::PathBuf> = Vec::new();
     for entry in WalkDir::new(root).same_file_system(true).into_iter().filter_map(|e| e.ok()) {
-        if entry.file_type().is_dir() && entry.depth() > 0 {
-            dirs.push(entry.path().to_path_buf());
+        let Ok(metadata) = entry.metadata() else { continue };
+        if entry.file_type().is_dir() {
+            // mtime only, never atime: walking a directory is a read, and
+            // under relatime that read updates its atime — every directory
+            // this loop visits would look freshly touched.
+            let age = metadata.modified().ok().and_then(|m| age_since(m, now));
+            if entry.depth() > 0 && age.is_some_and(|age| age >= TEMP_FILE_MAX_AGE) {
+                stale_dirs.push(entry.path().to_path_buf());
+            }
+            continue;
         }
         if !entry.file_type().is_file() {
             continue;
         }
-        let Ok(metadata) = entry.metadata() else { continue };
         // Most filesystems mount with relatime, so atime stops tracking reads
         // within the same day — a file in active use can look untouched.
         // Taking the newer of atime/mtime keeps those out of the sweep.
@@ -46,17 +60,24 @@ fn clean_old_temp_files(ctx: &Ctx, root: &Path) {
             (Err(_), Ok(m)) => m,
             (Err(_), Err(_)) => continue,
         };
-        let Ok(touched_since_epoch) = touched.duration_since(SystemTime::UNIX_EPOCH) else { continue };
-        let Some(age) = now.checked_sub(touched_since_epoch) else { continue };
-        if age >= TEMP_FILE_MAX_AGE {
+        if age_since(touched, now).is_some_and(|age| age >= TEMP_FILE_MAX_AGE) {
             ctx.remove_file(entry.path());
         }
     }
 
     // Deepest first, so a directory emptied by the sweep above is gone before
     // its parent is considered. Non-empty ones simply fail and stay.
-    dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
-    for dir in &dirs {
+    //
+    // The age gate matters as much here as it does for files: an empty
+    // directory is a standard locking primitive (`mkdir` succeeds for exactly
+    // one process), and removing a fresh one breaks the mutual exclusion it
+    // was providing.
+    stale_dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+    for dir in &stale_dirs {
         ctx.remove_empty_dir(dir);
     }
+}
+
+fn age_since(instant: SystemTime, now: Duration) -> Option<Duration> {
+    now.checked_sub(instant.duration_since(SystemTime::UNIX_EPOCH).ok()?)
 }

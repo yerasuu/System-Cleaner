@@ -220,3 +220,45 @@ fn remove_dir_unlinks_a_dangling_symlink() {
 
     assert!(std::fs::symlink_metadata(&link).is_err(), "dangling symlink left behind");
 }
+
+#[test]
+fn temp_sweep_keeps_fresh_files_and_fresh_empty_dirs() {
+    let root = tempdir().unwrap();
+    let old_file = root.path().join("old.log");
+    let fresh_file = root.path().join("fresh.log");
+    let fresh_lock = root.path().join("build.lock");
+    fs::write(&old_file, "x").unwrap();
+    fs::write(&fresh_file, "x").unwrap();
+    // `mkdir` as a mutex: the directory is empty by design and brand new.
+    fs::create_dir(&fresh_lock).unwrap();
+    let stale_dir = root.path().join("cold");
+    fs::create_dir(&stale_dir).unwrap();
+
+    let month_ago =
+        std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 24 * 3600);
+    let stamp = filetime(month_ago);
+    set_times(&old_file, stamp.clone());
+    set_times(&stale_dir, stamp);
+
+    system_cleaner::sections::system::clean_old_temp_files(&ctx(false), root.path());
+
+    assert!(!old_file.exists(), "cold file survived");
+    assert!(fresh_file.exists(), "fresh file removed");
+    assert!(fresh_lock.exists(), "fresh empty dir removed — that breaks mkdir locking");
+    assert!(!stale_dir.exists(), "cold empty dir survived");
+}
+
+/// utimensat via `touch -d`: no libc dependency just to age a test fixture.
+fn filetime(at: std::time::SystemTime) -> String {
+    let secs = at.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    format!("@{secs}")
+}
+
+fn set_times(path: &std::path::Path, stamp: String) {
+    let status = std::process::Command::new("touch")
+        .args(["-h", "-d", &stamp])
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success(), "touch failed for {}", path.display());
+}

@@ -12,7 +12,7 @@ mod zig;
 mod other_langs;
 mod editors;
 pub mod environments;
-mod system;
+pub mod system;
 mod containers;
 mod misc;
 
