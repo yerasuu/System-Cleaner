@@ -1,0 +1,132 @@
+use std::fs;
+use system_cleaner::ctx::{command_exists, dir_size, Ctx};
+use tempfile::tempdir;
+
+fn ctx(dry_run: bool) -> Ctx {
+    Ctx { home: std::path::PathBuf::new(), scan_root: std::path::PathBuf::new(), dry_run, clean_venvs: false }
+}
+
+#[test]
+fn dry_run_remove_dir_leaves_directory_untouched() {
+    let root = tempdir().unwrap();
+    let target = root.path().join("target");
+    fs::create_dir_all(&target).unwrap();
+
+    ctx(true).remove_dir(&target);
+
+    assert!(target.exists());
+}
+
+#[test]
+fn live_remove_dir_deletes_directory() {
+    let root = tempdir().unwrap();
+    let target = root.path().join("target");
+    fs::create_dir_all(&target).unwrap();
+
+    ctx(false).remove_dir(&target);
+
+    assert!(!target.exists());
+}
+
+#[test]
+fn remove_dir_on_missing_path_does_not_error() {
+    let missing = std::path::Path::new("/definitely/does/not/exist/xyz");
+    ctx(false).remove_dir(missing); // must not panic
+}
+
+#[test]
+fn dry_run_remove_file_leaves_file_untouched() {
+    let root = tempdir().unwrap();
+    let file = root.path().join("leftover.pyc");
+    fs::write(&file, b"data").unwrap();
+
+    ctx(true).remove_file(&file);
+
+    assert!(file.exists());
+}
+
+#[test]
+fn live_remove_file_deletes_file() {
+    let root = tempdir().unwrap();
+    let file = root.path().join("leftover.pyc");
+    fs::write(&file, b"data").unwrap();
+
+    ctx(false).remove_file(&file);
+
+    assert!(!file.exists());
+}
+
+#[test]
+fn dry_run_run_cmd_does_not_execute() {
+    let root = tempdir().unwrap();
+    let marker = root.path().join("marker");
+
+    // If this actually ran, `marker` would exist afterwards.
+    ctx(true).run_cmd("touch", &[marker.to_str().unwrap()]);
+
+    assert!(!marker.exists());
+}
+
+#[test]
+fn live_run_cmd_executes() {
+    let root = tempdir().unwrap();
+    let marker = root.path().join("marker");
+
+    ctx(false).run_cmd("touch", &[marker.to_str().unwrap()]);
+
+    assert!(marker.exists());
+}
+
+#[test]
+fn query_runs_even_in_dry_run_and_returns_trimmed_output() {
+    // query is read-only, so it must always execute regardless of dry_run —
+    // later steps depend on its output to decide what to show.
+    let out = ctx(true).query("echo", &["  hello  "]);
+    assert_eq!(out, Some("hello".to_string()));
+}
+
+#[test]
+fn query_on_failing_command_returns_none() {
+    let out = ctx(false).query("false", &[]);
+    assert_eq!(out, None);
+}
+
+#[test]
+fn command_exists_finds_a_real_binary() {
+    assert!(command_exists("ls"));
+}
+
+#[test]
+fn command_exists_rejects_a_fake_binary() {
+    assert!(!command_exists("definitely-not-a-real-binary-xyz123"));
+}
+
+#[test]
+fn dir_size_sums_file_bytes_recursively() {
+    let root = tempdir().unwrap();
+    fs::write(root.path().join("a.txt"), b"12345").unwrap(); // 5 bytes
+    fs::create_dir_all(root.path().join("sub")).unwrap();
+    fs::write(root.path().join("sub/b.txt"), b"1234567").unwrap(); // 7 bytes
+
+    assert_eq!(dir_size(root.path()), 12);
+}
+
+#[test]
+fn dir_size_on_missing_path_is_zero() {
+    let missing = std::path::Path::new("/definitely/does/not/exist/xyz");
+    assert_eq!(dir_size(missing), 0);
+}
+
+#[test]
+fn remove_file_skips_paths_owned_by_another_user() {
+    // Root-owned and present on every Linux system; a normal user must not
+    // even attempt removal (it would only produce an EPERM warning).
+    let root_owned = std::path::Path::new("/etc/hostname");
+    if !root_owned.exists() {
+        return;
+    }
+
+    ctx(false).remove_file(root_owned);
+
+    assert!(root_owned.exists());
+}

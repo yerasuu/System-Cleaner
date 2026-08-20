@@ -1,0 +1,166 @@
+use clap::Parser;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::Command;
+use system_cleaner::ctx::{self, Ctx};
+use system_cleaner::sections;
+
+/// Recursive system cleanup for Linux — distro package manager cache
+/// (pacman/apt/dnf/zypper/apk), language toolchain build artifacts, editor
+/// caches, and system logs.
+#[derive(Parser)]
+#[command(name = "system-cleaner", version, about)]
+struct Args {
+    /// Preview actions without deleting or running anything
+    #[arg(short = 'n', long)]
+    dry_run: bool,
+
+    /// Skip the confirmation prompt before a live run
+    #[arg(short = 'y', long)]
+    yes: bool,
+
+    /// Also remove Python virtualenvs (.venv/venv/env) found under $HOME
+    #[arg(long)]
+    clean_venvs: bool,
+
+    /// Widen the recursive artifact search (target/, node_modules/, ...) to
+    /// this path instead of just $HOME — e.g. `--root /` for a whole-system
+    /// sweep. Stays on one filesystem and skips /proc, /sys, /dev, /run,
+    /// /lost+found regardless of what's passed. Known fixed paths like
+    /// ~/.cargo/registry always resolve against the real $HOME, not this.
+    #[arg(long, value_name = "PATH")]
+    root: Option<PathBuf>,
+
+    /// Run only these sections (by id) instead of all of them
+    #[arg(long = "section", value_name = "ID")]
+    sections: Vec<String>,
+
+    /// List available section ids and exit
+    #[arg(long)]
+    list_sections: bool,
+}
+
+fn header(title: &str) {
+    println!();
+    println!("════════════════════════════════════════════");
+    println!("  {title}");
+    println!("════════════════════════════════════════════");
+}
+
+fn confirm_or_exit(scan_root: &PathBuf, home: &PathBuf) {
+    println!();
+    if scan_root != home {
+        println!("This will PERMANENTLY delete caches, build artifacts, node_modules,");
+        println!("target/ dirs, and prune docker/podman across your entire $HOME, PLUS");
+        println!("a recursive artifact search rooted at {} (--root).", scan_root.display());
+    } else {
+        println!("This will PERMANENTLY delete caches, build artifacts, node_modules,");
+        println!("target/ dirs, and prune docker/podman across your entire $HOME.");
+    }
+    print!("Type 'yes' to continue: ");
+    std::io::stdout().flush().ok();
+    let mut input = String::new();
+    std::io::stdin().read_line(&mut input).ok();
+    if input.trim() != "yes" {
+        println!("Aborted.");
+        std::process::exit(1);
+    }
+}
+
+fn is_root() -> bool {
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+        .unwrap_or(false)
+}
+
+fn main() {
+    let args = Args::parse();
+
+    let registry = sections::all();
+    if args.list_sections {
+        for s in &registry {
+            println!("{:<12} {}", s.id, s.title);
+        }
+        return;
+    }
+
+    if is_root() {
+        eprintln!("Run as your normal user, not root. Some steps use sudo internally.");
+        std::process::exit(1);
+    }
+
+    let home = match std::env::var("HOME") {
+        Ok(h) => PathBuf::from(h),
+        Err(_) => {
+            eprintln!("$HOME is not set.");
+            std::process::exit(1);
+        }
+    };
+
+    let scan_root = args.root.clone().unwrap_or_else(|| home.clone());
+
+    if args.dry_run {
+        println!("=== DRY RUN MODE — no changes will be made ===");
+    }
+    println!();
+    println!("Linux Full Recursive Cleanup");
+    if let Ok(out) = Command::new("date").output() {
+        print!("Date: {}", String::from_utf8_lossy(&out.stdout));
+    }
+    println!(
+        "User: {}  Home: {}",
+        std::env::var("USER").unwrap_or_default(),
+        home.display()
+    );
+    if scan_root != home {
+        println!("Scan root: {} (widened via --root)", scan_root.display());
+    }
+
+    if !args.dry_run && !args.yes {
+        confirm_or_exit(&scan_root, &home);
+    }
+
+    let ctx = Ctx {
+        home: home.clone(),
+        scan_root: scan_root.clone(),
+        dry_run: args.dry_run,
+        clean_venvs: args.clean_venvs,
+    };
+
+    let before_size = ctx::dir_size(&home);
+
+    let selected: Vec<&sections::Section> = if args.sections.is_empty() {
+        registry.iter().collect()
+    } else {
+        registry
+            .iter()
+            .filter(|s| args.sections.iter().any(|id| id == s.id))
+            .collect()
+    };
+
+    for section in selected {
+        header(section.title);
+        (section.run)(&ctx);
+    }
+
+    let after_size = ctx::dir_size(&home);
+
+    header("CLEANUP COMPLETE");
+    let freed = before_size.saturating_sub(after_size);
+    println!();
+    println!("Summary:");
+    println!("  Home dir before: {} MB", before_size / 1024 / 1024);
+    println!("  Home dir after:  {} MB", after_size / 1024 / 1024);
+    println!("  Freed (approx): {} MB", freed / 1024 / 1024);
+    println!();
+    println!("Note: System-level frees (journal, pacman cache, /tmp) are not reflected here.");
+    println!();
+    println!("Next steps:");
+    println!("  - Review shell RC files for stale exports/PATH entries");
+    println!("  - Review tool dirs flagged in the 'env' section");
+    println!("  - Run: sudo du -h --max-depth=1 / 2>/dev/null | sort -rh | head -20");
+    println!("    for a broader system audit");
+}

@@ -1,0 +1,26 @@
+use crate::ctx::Ctx;
+use crate::walk::{find_dirs, parent_has_marker};
+
+const MAVEN_MARKERS: &[&str] = &["pom.xml", "build.xml"];
+const GRADLE_MARKERS: &[&str] =
+    &["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"];
+
+pub fn run(ctx: &Ctx) {
+    // Same rule as the rust section: "target" is far too common a directory
+    // name to delete on the name alone — require a maven/gradle build file
+    // next to it so only real project output matches.
+    find_dirs(&ctx.scan_root, &["node_modules"], |p, name| {
+        name == "target" && parent_has_marker(p, MAVEN_MARKERS)
+    })
+    .iter()
+    .for_each(|d| ctx.remove_dir(d));
+    find_dirs(&ctx.scan_root, &[], |_, name| name == ".gradle").iter().for_each(|d| ctx.remove_dir(d));
+    find_dirs(&ctx.scan_root, &[], |p, name| name == "build" && parent_has_marker(p, GRADLE_MARKERS))
+        .iter()
+        .for_each(|d| ctx.remove_dir(d));
+
+    ctx.remove_dir(&ctx.home.join(".gradle/caches"));
+    ctx.remove_dir(&ctx.home.join(".m2/repository"));
+
+    find_dirs(&ctx.scan_root, &[], |_, name| name == ".kotlin").iter().for_each(|d| ctx.remove_dir(d));
+}
