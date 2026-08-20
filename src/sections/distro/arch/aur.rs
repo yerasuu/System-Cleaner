@@ -2,11 +2,15 @@ use crate::ctx::{Ctx, command_exists};
 use std::path::Path;
 
 pub fn run(ctx: &Ctx) {
+    // --aur restricts the clean to the helper's own cache. Without it the
+    // helper answers "yes" to pacman's "remove all other packages from
+    // cache?" and wipes every cached package — undoing the keep-3 policy the
+    // pkg section just applied with paccache.
     if command_exists("yay") {
-        ctx.run_cmd("yay", &["-Sc", "--noconfirm"]);
+        ctx.run_cmd("yay", &["-Sc", "--aur", "--noconfirm"]);
         ctx.remove_dir(&ctx.home.join(".cache/yay"));
     } else if command_exists("paru") {
-        ctx.run_cmd("paru", &["-Sc", "--noconfirm"]);
+        ctx.run_cmd("paru", &["-Sc", "--aur", "--noconfirm"]);
         ctx.remove_dir(&ctx.home.join(".cache/paru"));
     } else {
         println!("No AUR helper (yay/paru) found.");
