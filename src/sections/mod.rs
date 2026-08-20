@@ -11,7 +11,7 @@ mod haskell;
 mod zig;
 mod other_langs;
 mod editors;
-mod environments;
+pub mod environments;
 mod system;
 mod containers;
 mod misc;
