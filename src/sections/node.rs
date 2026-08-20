@@ -1,16 +1,22 @@
 use crate::ctx::{Ctx, command_exists};
 use crate::walk::{find_dirs, find_files};
 
+/// True for the layouts package managers use to hold *globally* installed
+/// CLIs, where removing node_modules uninstalls every one of them:
+/// `<prefix>/lib/node_modules` (npm, nvm, fnm) and the `global/` trees pnpm
+/// (`~/.local/share/pnpm/global/5/node_modules`) and yarn
+/// (`~/.config/yarn/global/node_modules`) use.
+fn is_global_store(path: &std::path::Path) -> bool {
+    let mut ancestors: Vec<&str> =
+        path.components().filter_map(|c| c.as_os_str().to_str()).collect();
+    ancestors.pop(); // the node_modules component itself
+    ancestors.last() == Some(&"lib") || ancestors.iter().any(|c| *c == "global")
+}
+
 pub fn run(ctx: &Ctx) {
-    // `<prefix>/lib/node_modules` is npm's global install layout (nvm, fnm,
-    // ~/.local, /usr). Deleting one of those uninstalls every globally
-    // installed CLI, so only project-local node_modules match.
-    find_dirs(&ctx.scan_root, &[], |p, name| {
-        name == "node_modules"
-            && p.parent().and_then(|parent| parent.file_name()) != Some(std::ffi::OsStr::new("lib"))
-    })
-    .iter()
-    .for_each(|d| ctx.remove_dir(d));
+    find_dirs(&ctx.scan_root, &[], |p, name| name == "node_modules" && !is_global_store(p))
+        .iter()
+        .for_each(|d| ctx.remove_dir(d));
 
     if command_exists("npm") {
         ctx.run_cmd("npm", &["cache", "clean", "--force"]);
