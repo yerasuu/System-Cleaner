@@ -131,11 +131,18 @@ fn collect(
     pred: impl Fn(&Path, &str) -> bool,
 ) -> Vec<PathBuf> {
     let mut hits: Vec<PathBuf> = Vec::new();
-    let mut pruned: Vec<&Path> = Vec::new();
+    // The index is depth-first pre-order, so a matched directory's subtree is
+    // contiguous: one active prefix is enough to skip it, and it clears as
+    // soon as an entry outside it shows up. Keeping a list of every pruned
+    // prefix instead would make this quadratic on a wide root.
+    let mut pruned: Option<&Path> = None;
 
     for (path, entry_is_dir) in index_for(root) {
-        if pruned.iter().any(|p| path.starts_with(p)) {
-            continue;
+        if let Some(prefix) = pruned {
+            if path.starts_with(prefix) {
+                continue;
+            }
+            pruned = None;
         }
         if !skip.is_empty() && has_skipped_component(path, root, skip) {
             continue;
@@ -143,12 +150,12 @@ fn collect(
         if *entry_is_dir != is_dir {
             continue;
         }
-        let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+        let Some(name) = path.file_name().map(|n| n.to_string_lossy()) else {
             continue;
         };
         if pred(path, &name) {
             if *entry_is_dir {
-                pruned.push(path.as_path());
+                pruned = Some(path.as_path());
             }
             hits.push(path.clone());
         }
@@ -158,7 +165,9 @@ fn collect(
 
 fn has_skipped_component(path: &Path, root: &Path, skip: &[&str]) -> bool {
     let relative = path.strip_prefix(root).unwrap_or(path);
-    relative.components().any(|c| skip.contains(&c.as_os_str().to_string_lossy().as_ref()))
+    // `to_str` borrows where `to_string_lossy` would allocate — this runs for
+    // every component of every indexed entry.
+    relative.components().any(|c| c.as_os_str().to_str().is_some_and(|s| skip.contains(&s)))
 }
 
 /// Find directories matching `pred(full_path, dir_name)`, ignoring anything
