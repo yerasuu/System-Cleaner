@@ -39,6 +39,11 @@ pub struct Ctx {
     /// can say so at the end instead of silently freeing nothing — a
     /// node_modules created by a root-running container is the usual case.
     pub skipped_foreign: AtomicUsize,
+    /// Removals that errored and commands that exited non-zero. Drives the
+    /// process exit status: a run that warned its way through four hundred
+    /// failures used to be indistinguishable from a clean one to anything
+    /// calling this from a script.
+    pub failures: AtomicUsize,
 }
 
 impl Ctx {
@@ -81,6 +86,7 @@ impl Ctx {
             println!("[RUN] rm -rf '{}'", path.display());
             if let Err(e) = std::fs::remove_dir_all(path) {
                 eprintln!("[WARN] failed to remove '{}': {e}", path.display());
+                self.failures.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -102,6 +108,7 @@ impl Ctx {
             println!("[RUN] rm '{}'", path.display());
             if let Err(e) = std::fs::remove_file(path) {
                 eprintln!("[WARN] failed to remove '{}': {e}", path.display());
+                self.failures.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -119,8 +126,12 @@ impl Ctx {
         match Command::new(program).args(args).status() {
             Ok(status) if !status.success() => {
                 eprintln!("[WARN] command exited {status}: {display}");
+                self.failures.fetch_add(1, Ordering::Relaxed);
             }
-            Err(e) => eprintln!("[WARN] failed to run '{display}': {e}"),
+            Err(e) => {
+                eprintln!("[WARN] failed to run '{display}': {e}");
+                self.failures.fetch_add(1, Ordering::Relaxed);
+            }
             _ => {}
         }
     }

@@ -13,6 +13,7 @@ fn ctx(dry_run: bool) -> Ctx {
         excludes: Vec::new(),
         protected: std::sync::atomic::AtomicUsize::new(0),
         skipped_foreign: std::sync::atomic::AtomicUsize::new(0),
+        failures: std::sync::atomic::AtomicUsize::new(0),
     }
 }
 
@@ -263,4 +264,12 @@ fn set_times(path: &std::path::Path, stamp: String) {
         .status()
         .unwrap();
     assert!(status.success(), "touch failed for {}", path.display());
+}
+
+#[test]
+fn a_command_that_cannot_run_counts_as_a_failure() {
+    let ctx = ctx(false);
+    ctx.run_cmd("definitely-not-a-real-binary-xyz", &["--help"]);
+
+    assert_eq!(ctx.failures.load(std::sync::atomic::Ordering::Relaxed), 1);
 }

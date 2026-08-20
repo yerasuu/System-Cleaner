@@ -206,6 +206,7 @@ fn main() {
         excludes,
         protected: std::sync::atomic::AtomicUsize::new(0),
         skipped_foreign: std::sync::atomic::AtomicUsize::new(0),
+        failures: std::sync::atomic::AtomicUsize::new(0),
     };
 
     // Dry-run changes nothing, so the two full home scans would only print
@@ -243,6 +244,10 @@ fn main() {
     if protected > 0 {
         println!("  Protected: {protected} path(s) left alone by --exclude");
     }
+    let failed = ctx.failures.load(std::sync::atomic::Ordering::Relaxed);
+    if failed > 0 {
+        println!("  Failed: {failed} step(s) — see the [WARN] lines above");
+    }
     let skipped = ctx.skipped_foreign.load(std::sync::atomic::Ordering::Relaxed);
     if skipped > 0 {
         println!(
@@ -258,4 +263,13 @@ fn main() {
     println!("  - Review tool dirs flagged in the 'env' section");
     println!("  - Run: sudo du -h --max-depth=1 / 2>/dev/null | sort -rh | head -20");
     println!("    for a broader system audit");
+
+    // Anything calling this from a script needs to be able to tell a clean
+    // run from one that warned its way through hundreds of failures.
+    let failures = ctx.failures.load(std::sync::atomic::Ordering::Relaxed);
+    if failures > 0 {
+        eprintln!();
+        eprintln!("{failures} step(s) failed — see the [WARN] lines above.");
+        std::process::exit(1);
+    }
 }

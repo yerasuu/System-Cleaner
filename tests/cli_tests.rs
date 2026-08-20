@@ -429,3 +429,25 @@ fn excluding_a_path_also_protects_the_directory_holding_it() {
         "removing the parent would take the excluded path with it:\n{stdout}"
     );
 }
+
+#[test]
+fn a_failing_step_makes_the_run_exit_non_zero() {
+    let home = tempfile::tempdir().unwrap();
+    let bin_dir = tempfile::tempdir().unwrap();
+    // A ghcup that fails, so the haskell section's cache purge errors out
+    // without anything real being touched.
+    let fake = bin_dir.path().join("ghcup");
+    std::fs::write(&fake, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--yes", "--section", "haskell"])
+        .env("HOME", home.path())
+        .env("PATH", bin_dir.path())
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(1), "stdout:\n{}", String::from_utf8_lossy(&out.stdout));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("step(s) failed"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Failed: 2 step(s)"));
+}
