@@ -14,7 +14,7 @@ cargo build --release
 install -Dm755 target/release/system-cleaner ~/.local/bin/system-cleaner
 ```
 
-Requires Rust (edition 2024).
+Requires Rust 1.85 or newer (edition 2024).
 
 ## Usage
 

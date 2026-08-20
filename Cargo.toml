@@ -2,6 +2,7 @@
 name = "system-cleaner"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -9,3 +10,10 @@ walkdir = "2"
 
 [dev-dependencies]
 tempfile = "3"
+
+[profile.release]
+# A cleanup run is dominated by walking millions of paths; the extra link
+# time buys a measurably faster walk.
+lto = true
+codegen-units = 1
+strip = true
