@@ -318,3 +318,23 @@ fn batched_commands_leave_excluded_paths_out_of_the_argv() {
     assert!(!protected.exists(), "excluded path was passed to the command");
     assert_eq!(ctx.protected.load(std::sync::atomic::Ordering::Relaxed), 1);
 }
+
+#[test]
+fn rc_dump_redacts_fish_style_assignments() {
+    use system_cleaner::sections::environments::mask_rc_line;
+
+    assert_eq!(
+        mask_rc_line("set -gx ANTHROPIC_API_KEY sk-ant-123"),
+        "set -gx ANTHROPIC_API_KEY <redacted>"
+    );
+    assert_eq!(mask_rc_line("set -x GH_TOKEN ghp_abc"), "set -x GH_TOKEN <redacted>");
+    // Token-shaped value under an innocent name.
+    assert_eq!(mask_rc_line("set -gx FOO sk-abc123"), "set -gx FOO <redacted>");
+    assert_eq!(mask_rc_line("set -gx EDITOR nvim"), "set -gx EDITOR nvim");
+    assert_eq!(
+        mask_rc_line("set -gx PATH $PATH /opt/bin"),
+        "set -gx PATH $PATH /opt/bin"
+    );
+    // POSIX syntax still goes through the assignment scanner.
+    assert_eq!(mask_rc_line("export GH_TOKEN=ghp_abc"), "export GH_TOKEN=<redacted>");
+}

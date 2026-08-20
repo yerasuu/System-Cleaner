@@ -599,3 +599,26 @@ fn language_environments_need_the_opt_in_flag() {
     assert!(with.contains(tox.to_str().unwrap()), ".tox missed with the flag:\n{with}");
     assert!(with.contains(opam.to_str().unwrap()), "_opam missed with the flag:\n{with}");
 }
+
+#[test]
+fn env_section_reads_zshenv_and_fish_conf_d() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join(".zshenv"), "export GH_TOKEN=ghp_secret\n").unwrap();
+    let conf_d = home.path().join(".config/fish/conf.d");
+    std::fs::create_dir_all(&conf_d).unwrap();
+    std::fs::write(conf_d.join("10-paths.fish"), "set -gx OPENAI_API_KEY sk-secret\n").unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "env"])
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(".zshenv"), "zshenv not read:\n{stdout}");
+    assert!(stdout.contains("10-paths.fish"), "fish conf.d not read:\n{stdout}");
+    assert!(!stdout.contains("ghp_secret"), "zsh secret printed:\n{stdout}");
+    assert!(!stdout.contains("sk-secret"), "fish secret printed:\n{stdout}");
+    assert_eq!(stdout.matches("<redacted>").count(), 2, "both should be masked:\n{stdout}");
+}

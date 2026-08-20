@@ -30,12 +30,33 @@ const SECRET_HINTS: &[&str] =
 
 const RC_FILES: &[&str] = &[
     ".bashrc",
-    ".zshrc",
-    ".profile",
-    ".zprofile",
     ".bash_profile",
+    ".bash_aliases",
+    ".zshrc",
+    // Read for every zsh invocation, including non-interactive ones, which
+    // is exactly why people put their PATH and their tokens in it.
+    ".zshenv",
+    ".zprofile",
+    ".profile",
     ".config/fish/config.fish",
 ];
+
+/// The fixed list plus `~/.config/fish/conf.d/*.fish` — fish splits its
+/// configuration across that directory, so config.fish alone is a fraction
+/// of what actually runs.
+fn rc_paths(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut paths: Vec<std::path::PathBuf> = RC_FILES.iter().map(|rc| home.join(rc)).collect();
+    if let Ok(entries) = std::fs::read_dir(home.join(".config/fish/conf.d")) {
+        let mut fragments: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "fish"))
+            .collect();
+        fragments.sort();
+        paths.extend(fragments);
+    }
+    paths
+}
 
 /// Replaces the value of every assignment whose name looks sensitive with
 /// `<redacted>`, leaving everything else (PATH edits, evals, sources)
@@ -72,6 +93,47 @@ pub fn mask_secret(line: &str) -> String {
     }
     out.push_str(&line[copied..]);
     out
+}
+
+/// Masks one rc line, whichever shell wrote it.
+pub fn mask_rc_line(line: &str) -> String {
+    mask_fish_set(line).unwrap_or_else(|| mask_secret(line))
+}
+
+/// fish assigns with `set -gx NAME value`: no `=` anywhere on the line, so
+/// the assignment scanner above cannot see it at all.
+fn mask_fish_set(line: &str) -> Option<String> {
+    let start = line.find("set ")?;
+    if !line[..start].trim().is_empty() {
+        return None;
+    }
+    let mut offset = start + "set ".len();
+    let mut name: Option<&str> = None;
+    loop {
+        let rest = &line[offset..];
+        let token_start = offset + (rest.len() - rest.trim_start().len());
+        let rest = &line[token_start..];
+        if rest.is_empty() {
+            return None;
+        }
+        let token_end = token_start + rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let token = &line[token_start..token_end];
+        match name {
+            // Flags first (-g, -x, --global), then the variable name.
+            None => {
+                if !token.starts_with('-') {
+                    name = Some(token);
+                }
+                offset = token_end;
+            }
+            Some(name) => {
+                if name_looks_sensitive(name) || looks_like_a_token(token) {
+                    return Some(format!("{}<redacted>", &line[..token_start]));
+                }
+                return None;
+            }
+        }
+    }
 }
 
 fn name_looks_sensitive(name: &str) -> bool {
@@ -125,6 +187,18 @@ fn looks_like_a_token(value: &str) -> bool {
     value.len() >= 32 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// Lines worth showing: the ones that put something on PATH, pull in
+/// another file, or export a variable — in either shell family's syntax.
+fn is_configuration(line: &str) -> bool {
+    line.contains("export")
+        || line.contains("eval")
+        || line.contains("source")
+        || line.contains("PATH")
+        || line.contains("set -x")
+        || line.contains("set -gx")
+        || line.contains("set -Ux")
+}
+
 pub fn run(ctx: &Ctx) {
     for (dir, cmd) in TOOL_DIRS {
         let path = ctx.home.join(dir);
@@ -144,19 +218,16 @@ pub fn run(ctx: &Ctx) {
     println!();
     println!("Shell RC stale references (review manually):");
     println!("─────────────────────────────────────────────");
-    for rc in RC_FILES {
-        let path = ctx.home.join(rc);
+    for path in rc_paths(&ctx.home) {
         let Ok(content) = std::fs::read_to_string(&path) else {
             continue;
         };
         println!();
         println!("=== {} ===", path.display());
         let mut any = false;
-        for line in content.lines() {
-            if line.contains("export") || line.contains("eval") || line.contains("source") || line.contains("PATH") {
-                println!("{}", mask_secret(line));
-                any = true;
-            }
+        for line in content.lines().filter(|line| is_configuration(line)) {
+            println!("{}", mask_rc_line(line));
+            any = true;
         }
         if !any {
             println!("(no matches)");

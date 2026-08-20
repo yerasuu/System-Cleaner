@@ -148,7 +148,11 @@ skipped, everything else still runs.
 - **Secrets are redacted.** The `env` section's shell-RC dump masks the value
   of any assignment whose name looks like a key, token, secret or password —
   and any value shaped like one (`sk-…`, `ghp_…`, `AKIA…`, or a long opaque
-  string). `PATH` edits and `source` lines stay readable.
+  string). Every assignment on a line is checked, including ones nested in a
+  quoted value, and fish's `set -gx NAME value` form as well as `NAME=value`.
+  `PATH` edits and `source` lines stay readable. The files read are
+  `.bashrc`, `.bash_profile`, `.bash_aliases`, `.zshrc`, `.zshenv`,
+  `.zprofile`, `.profile`, `config.fish` and `~/.config/fish/conf.d/*.fish`.
 - **Environments are opt-in.** A virtualenv, a `.tox` tree, a `.pixi` dir, an
   `_opam` switch and Dart's `.dart_tool` all look like caches and are not:
   restoring one costs a download and a rebuild, and `_opam` recompiles a
