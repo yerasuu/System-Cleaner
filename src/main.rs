@@ -126,17 +126,25 @@ fn confirm_or_exit(scan_root: &PathBuf, home: &PathBuf) {
 /// the ownership guard that keeps removals inside your own files.
 /// `--exclude` is compared against canonical paths, so it has to be one
 /// itself — otherwise a relative path, a trailing `..`, or a symlinked
-/// directory would silently protect nothing. A path that does not exist is
-/// still worth honouring (it may be created during the run), so it is only
-/// made absolute rather than rejected.
-fn resolve_exclude(path: &PathBuf) -> PathBuf {
-    if let Ok(canonical) = path.canonicalize() {
-        return canonical;
+/// directory would silently protect nothing.
+///
+/// A path that cannot be canonicalized does not exist, and an `--exclude`
+/// that protects nothing is the one failure mode this flag must never have:
+/// `--exclude ~/Projcets/keep` used to print as though it had worked. It is
+/// an error instead.
+fn resolve_excludes(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut resolved = Vec::with_capacity(paths.len());
+    for path in paths {
+        match path.canonicalize() {
+            Ok(canonical) => resolved.push(canonical),
+            Err(e) => {
+                eprintln!("--exclude '{}': {e}", path.display());
+                eprintln!("An exclude that matches nothing protects nothing — check the path.");
+                std::process::exit(2);
+            }
+        }
     }
-    if path.is_absolute() {
-        return path.clone();
-    }
-    std::env::current_dir().map(|cwd| cwd.join(path)).unwrap_or_else(|_| path.clone())
+    resolved
 }
 
 fn is_root() -> bool {
@@ -210,17 +218,20 @@ fn main() {
         println!("Scan root: {} (widened via --root)", scan_root.display());
     }
 
+    // Resolved before the prompt, not after: these are the paths the run
+    // promises not to touch, so they belong on screen while the user is
+    // still deciding whether to let it run at all.
+    let excludes = resolve_excludes(&args.exclude);
+    for path in &excludes {
+        println!("Protected: {} (--exclude)", path.display());
+    }
+
     // A widened root is the most destructive thing this tool can do, so -y
     // does not cover it — that takes --force, which nothing sets by accident.
     let widened = scan_root != home;
     let prompt_needed = !args.dry_run && ((!args.yes && !widened) || (widened && !args.force));
     if prompt_needed {
         confirm_or_exit(&scan_root, &home);
-    }
-
-    let excludes: Vec<PathBuf> = args.exclude.iter().map(resolve_exclude).collect();
-    for path in &excludes {
-        println!("Protected: {} (--exclude)", path.display());
     }
 
     let ctx = Ctx {

@@ -509,3 +509,40 @@ fn the_run_header_carries_a_timestamp_without_shelling_out() {
     assert_eq!(stamp.len(), 23, "unexpected format: {stamp}");
     assert!(stamp.starts_with("20"), "implausible year: {stamp}");
 }
+
+#[test]
+fn an_exclude_that_matches_nothing_is_an_error() {
+    let home = tempfile::tempdir().unwrap();
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "misc", "--exclude"])
+        .arg(home.path().join("Projcets/keep"))
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Projcets/keep"), "error should name the path:\n{stderr}");
+    assert!(stderr.contains("protects nothing"), "error should say why:\n{stderr}");
+}
+
+#[test]
+fn protected_paths_are_listed_before_the_confirmation_prompt() {
+    let home = tempfile::tempdir().unwrap();
+    let keep = home.path().join("keep");
+    std::fs::create_dir(&keep).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--section", "misc", "--exclude"])
+        .arg(&keep)
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let listed = stdout.find("Protected:").expect("no Protected line");
+    let prompt = stdout.find("Type 'yes' to continue").expect("no prompt");
+    assert!(listed < prompt, "prompt came first — nothing to decide on:\n{stdout}");
+}
