@@ -336,3 +336,37 @@ fn cpp_section_keeps_object_files_shipped_inside_a_source_tree() {
         "vendored object matched:\n{stdout}"
     );
 }
+
+#[test]
+fn ruby_section_keeps_checked_in_vendor_source() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    let project = scan.path().join("app");
+    std::fs::create_dir_all(project.join("vendor/bundle/ruby")).unwrap();
+    // A Rails app tracks these in git; only vendor/bundle is rebuildable.
+    std::fs::create_dir_all(project.join("vendor/assets")).unwrap();
+    std::fs::write(project.join("Gemfile"), "source 'https://rubygems.org'\n").unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "other", "--root"])
+        .arg(scan.path())
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(project.join("vendor/bundle").to_str().unwrap()),
+        "vendor/bundle missed:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains(project.join("vendor/assets").to_str().unwrap()),
+        "vendor/assets matched:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains(&format!("rm -rf '{}'", project.join("vendor").display())),
+        "whole vendor dir matched:\n{stdout}"
+    );
+}
