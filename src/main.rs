@@ -50,6 +50,12 @@ struct Args {
     #[arg(long)]
     force: bool,
 
+    /// Never remove anything at or below this path (repeatable). A
+    /// directory containing an excluded path is left alone too, since
+    /// removing it would take the protected tree with it.
+    #[arg(long, value_name = "PATH")]
+    exclude: Vec<PathBuf>,
+
     /// Run only these sections (by id) instead of all of them
     #[arg(long = "section", value_name = "ID")]
     sections: Vec<String>,
@@ -89,6 +95,21 @@ fn confirm_or_exit(scan_root: &PathBuf, home: &PathBuf) {
 /// Reads the uid directly instead of shelling out to `id`: an empty or
 /// hostile PATH made the old check fail open, and running as root turns off
 /// the ownership guard that keeps removals inside your own files.
+/// `--exclude` is compared against canonical paths, so it has to be one
+/// itself — otherwise a relative path, a trailing `..`, or a symlinked
+/// directory would silently protect nothing. A path that does not exist is
+/// still worth honouring (it may be created during the run), so it is only
+/// made absolute rather than rejected.
+fn resolve_exclude(path: &PathBuf) -> PathBuf {
+    if let Ok(canonical) = path.canonicalize() {
+        return canonical;
+    }
+    if path.is_absolute() {
+        return path.clone();
+    }
+    std::env::current_dir().map(|cwd| cwd.join(path)).unwrap_or_else(|_| path.clone())
+}
+
 fn is_root() -> bool {
     ctx::current_uid() == Some(0)
 }
@@ -170,6 +191,11 @@ fn main() {
         confirm_or_exit(&scan_root, &home);
     }
 
+    let excludes: Vec<PathBuf> = args.exclude.iter().map(|p| resolve_exclude(p)).collect();
+    for path in &excludes {
+        println!("Protected: {} (--exclude)", path.display());
+    }
+
     let ctx = Ctx {
         home: home.clone(),
         scan_root: scan_root.clone(),
@@ -177,6 +203,8 @@ fn main() {
         clean_venvs: args.clean_venvs,
         prune_volumes: args.prune_volumes,
         clean_maven_repo: args.clean_maven_repo,
+        excludes,
+        protected: std::sync::atomic::AtomicUsize::new(0),
         skipped_foreign: std::sync::atomic::AtomicUsize::new(0),
     };
 
@@ -210,6 +238,10 @@ fn main() {
         println!("  Freed (approx): {} MB", freed / 1024 / 1024);
     } else {
         println!("Summary: dry run — nothing was deleted, no sizes measured.");
+    }
+    let protected = ctx.protected.load(std::sync::atomic::Ordering::Relaxed);
+    if protected > 0 {
+        println!("  Protected: {protected} path(s) left alone by --exclude");
     }
     let skipped = ctx.skipped_foreign.load(std::sync::atomic::Ordering::Relaxed);
     if skipped > 0 {

@@ -370,3 +370,62 @@ fn ruby_section_keeps_checked_in_vendor_source() {
         "whole vendor dir matched:\n{stdout}"
     );
 }
+
+#[test]
+fn excluded_paths_are_never_removed() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    for project in ["keep", "clean"] {
+        let dir = scan.path().join(project);
+        std::fs::create_dir_all(dir.join("target")).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\n").unwrap();
+    }
+    let protected = scan.path().join("keep/target");
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "rust", "--root"])
+        .arg(scan.path())
+        .arg("--exclude")
+        .arg(&protected)
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(scan.path().join("clean/target").to_str().unwrap()),
+        "unprotected target missed:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains(&format!("rm -rf '{}'", protected.display())),
+        "excluded target matched:\n{stdout}"
+    );
+}
+
+#[test]
+fn excluding_a_path_also_protects_the_directory_holding_it() {
+    let home = tempfile::tempdir().unwrap();
+    let scan = tempfile::tempdir().unwrap();
+
+    let project = scan.path().join("proj");
+    std::fs::create_dir_all(project.join("target/debug")).unwrap();
+    std::fs::write(project.join("Cargo.toml"), "[package]\n").unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "rust", "--root"])
+        .arg(scan.path())
+        .arg("--exclude")
+        .arg(project.join("target/debug"))
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !stdout.contains(&format!("rm -rf '{}'", project.join("target").display())),
+        "removing the parent would take the excluded path with it:\n{stdout}"
+    );
+}

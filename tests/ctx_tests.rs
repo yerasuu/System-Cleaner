@@ -10,6 +10,8 @@ fn ctx(dry_run: bool) -> Ctx {
         clean_venvs: false,
         prune_volumes: false,
         clean_maven_repo: false,
+        excludes: Vec::new(),
+        protected: std::sync::atomic::AtomicUsize::new(0),
         skipped_foreign: std::sync::atomic::AtomicUsize::new(0),
     }
 }

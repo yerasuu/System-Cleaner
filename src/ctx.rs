@@ -29,6 +29,12 @@ pub struct Ctx {
     /// Opt-in for wiping ~/.m2/repository, which also holds locally
     /// installed artifacts that exist in no remote repository.
     pub clean_maven_repo: bool,
+    /// Paths the user protected with `--exclude`, canonicalized. Nothing at
+    /// or below one of these is ever removed, and neither is any ancestor of
+    /// one — an `rm -rf` on the parent would take the protected tree along.
+    pub excludes: Vec<PathBuf>,
+    /// Paths left alone because `--exclude` covers them.
+    pub protected: AtomicUsize,
     /// Paths left alone because another user owns them. Counted so the run
     /// can say so at the end instead of silently freeing nothing — a
     /// node_modules created by a root-running container is the usual case.
@@ -36,12 +42,29 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    /// True when `--exclude` covers `path`, either because it sits inside a
+    /// protected tree or because it contains one.
+    pub fn is_protected(&self, path: &Path) -> bool {
+        self.excludes.iter().any(|ex| path.starts_with(ex) || ex.starts_with(path))
+    }
+
+    fn protect(&self, path: &Path) -> bool {
+        if self.is_protected(path) {
+            self.protected.fetch_add(1, Ordering::Relaxed);
+            return true;
+        }
+        false
+    }
+
     pub fn remove_dir(&self, path: &Path) {
         // symlink_metadata, not `exists()`: the latter follows the link, so a
         // dangling symlink reported as missing and was left behind forever.
         let Ok(metadata) = std::fs::symlink_metadata(path) else {
             return;
         };
+        if self.protect(path) {
+            return;
+        }
         if !owned_by_us(path) {
             self.skipped_foreign.fetch_add(1, Ordering::Relaxed);
             return;
@@ -64,6 +87,9 @@ impl Ctx {
 
     pub fn remove_file(&self, path: &Path) {
         if std::fs::symlink_metadata(path).is_err() {
+            return;
+        }
+        if self.protect(path) {
             return;
         }
         if !owned_by_us(path) {
@@ -113,6 +139,9 @@ impl Ctx {
     /// Remove `path` only if it is an empty directory — `remove_dir` fails
     /// rather than recursing, which is the point.
     pub fn remove_empty_dir(&self, path: &Path) {
+        if self.protect(path) {
+            return;
+        }
         if !owned_by_us(path) {
             return;
         }
