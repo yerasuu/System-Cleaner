@@ -7,9 +7,16 @@ pub fn run(ctx: &Ctx) {
     // Rotated/compressed logs under /var/log are the closest equivalent.
     // /var/log is root-owned, so removal goes through sudo like the
     // systemd side's `journalctl --vacuum` does.
-    find_files(Path::new("/var/log"), &[], |_, name| {
+    let rotated = find_files(Path::new("/var/log"), &[], |_, name| {
         name.ends_with(".gz") || name.ends_with(".old") || name.ends_with(".0")
-    })
-    .iter()
-    .for_each(|f| ctx.run_cmd("sudo", &["rm", "-f", &f.to_string_lossy()]));
+    });
+    if rotated.is_empty() {
+        return;
+    }
+    // One sudo for the whole batch — per-file invocations meant one process
+    // (and potentially one password prompt) per rotated log.
+    let paths: Vec<String> = rotated.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    let mut args: Vec<&str> = vec!["rm", "-f"];
+    args.extend(paths.iter().map(|s| s.as_str()));
+    ctx.run_cmd("sudo", &args);
 }
