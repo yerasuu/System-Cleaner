@@ -48,6 +48,19 @@ pub fn clean_old_temp_files(ctx: &Ctx, root: &Path) {
             }
             continue;
         }
+        // A symlink is judged by its own mtime — WalkDir does not follow
+        // links, so `metadata` is the lstat of the link itself and a
+        // dangling one has no target to stat at all. Without this branch
+        // they were the one thing the sweep could never collect.
+        if entry.file_type().is_symlink() {
+            let age = metadata.modified().ok().and_then(|m| age_since(m, now));
+            if age.is_some_and(|age| age >= TEMP_FILE_MAX_AGE) {
+                ctx.remove_file(entry.path());
+            }
+            continue;
+        }
+        // Sockets and fifos are left alone: a stale-looking one may still be
+        // the endpoint something is listening on.
         if !entry.file_type().is_file() {
             continue;
         }

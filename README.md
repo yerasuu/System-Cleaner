@@ -65,7 +65,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 | `other` | Nim, D, OCaml, Crystal, Deno, Ruby, Dart/Flutter, Perl, .NET |
 | `editors` | Vim, Neovim, VS Code, JetBrains, Emacs, Helix (swap/backup files only once 7 days cold) |
 | `env` | Orphaned tool dirs and stale shell config (reports only, never deletes) |
-| `system` | Journal logs, thumbnails, `/tmp` and `/var/tmp` files untouched for 7 days, failed units |
+| `system` | Journal logs, thumbnails, `/tmp` and `/var/tmp` files, symlinks and empty dirs untouched for 7 days, failed units |
 | `containers` | `docker`/`podman system prune` and builder prune |
 | `misc` | Browser and application caches |
 

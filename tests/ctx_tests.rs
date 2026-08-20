@@ -236,12 +236,17 @@ fn temp_sweep_keeps_fresh_files_and_fresh_empty_dirs() {
     fs::create_dir(&fresh_lock).unwrap();
     let stale_dir = root.path().join("cold");
     fs::create_dir(&stale_dir).unwrap();
+    let stale_link = root.path().join("dangling");
+    let fresh_link = root.path().join("recent");
+    std::os::unix::fs::symlink(root.path().join("nowhere"), &stale_link).unwrap();
+    std::os::unix::fs::symlink(root.path().join("nowhere"), &fresh_link).unwrap();
 
     let month_ago =
         std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 24 * 3600);
     let stamp = filetime(month_ago);
     set_times(&old_file, stamp.clone());
-    set_times(&stale_dir, stamp);
+    set_times(&stale_dir, stamp.clone());
+    set_times(&stale_link, stamp);
 
     system_cleaner::sections::system::clean_old_temp_files(&ctx(false), root.path());
 
@@ -249,6 +254,8 @@ fn temp_sweep_keeps_fresh_files_and_fresh_empty_dirs() {
     assert!(fresh_file.exists(), "fresh file removed");
     assert!(fresh_lock.exists(), "fresh empty dir removed — that breaks mkdir locking");
     assert!(!stale_dir.exists(), "cold empty dir survived");
+    assert!(fs::symlink_metadata(&stale_link).is_err(), "cold dangling symlink survived");
+    assert!(fs::symlink_metadata(&fresh_link).is_ok(), "fresh symlink removed");
 }
 
 /// utimensat via `touch -d`: no libc dependency just to age a test fixture.
