@@ -273,3 +273,24 @@ fn a_command_that_cannot_run_counts_as_a_failure() {
 
     assert_eq!(ctx.failures.load(std::sync::atomic::Ordering::Relaxed), 1);
 }
+
+#[test]
+fn rc_dump_redacts_every_assignment_on_a_line() {
+    use system_cleaner::sections::environments::mask_secret;
+
+    assert_eq!(
+        mask_secret("export A=1 API_KEY=hunter2"),
+        "export A=1 API_KEY=<redacted>"
+    );
+    assert_eq!(
+        mask_secret("alias k='kubectl --token=hunter2'"),
+        "alias k='kubectl --token=<redacted>'"
+    );
+    // The quotes go with the value they were quoting.
+    assert_eq!(
+        mask_secret("export GH_TOKEN=\"ghp_abc\" EDITOR=nvim"),
+        "export GH_TOKEN=<redacted> EDITOR=nvim"
+    );
+    // Not an assignment at all — a comparison must survive untouched.
+    assert_eq!(mask_secret("[ \"$x\" = \"y\" ] && echo hi"), "[ \"$x\" = \"y\" ] && echo hi");
+}
