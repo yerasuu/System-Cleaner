@@ -2,9 +2,15 @@ use crate::ctx::{Ctx, command_exists};
 use crate::walk::{find_dirs, find_files};
 
 pub fn run(ctx: &Ctx) {
-    find_dirs(&ctx.scan_root, &[], |_, name| name == "node_modules")
-        .iter()
-        .for_each(|d| ctx.remove_dir(d));
+    // `<prefix>/lib/node_modules` is npm's global install layout (nvm, fnm,
+    // ~/.local, /usr). Deleting one of those uninstalls every globally
+    // installed CLI, so only project-local node_modules match.
+    find_dirs(&ctx.scan_root, &[], |p, name| {
+        name == "node_modules"
+            && p.parent().and_then(|parent| parent.file_name()) != Some(std::ffi::OsStr::new("lib"))
+    })
+    .iter()
+    .for_each(|d| ctx.remove_dir(d));
 
     if command_exists("npm") {
         ctx.run_cmd("npm", &["cache", "clean", "--force"]);

@@ -14,7 +14,12 @@ pub fn run(ctx: &Ctx) {
     })
     .iter()
     .for_each(|d| ctx.remove_dir(d));
-    find_dirs(&ctx.scan_root, &[], |_, name| name == ".gradle").iter().for_each(|d| ctx.remove_dir(d));
+    // Project-local .gradle dirs only. ~/.gradle also holds gradle.properties
+    // (private-repo credentials), init.d/ and wrapper distributions — the
+    // regenerable part of it is ~/.gradle/caches, removed explicitly below.
+    find_dirs(&ctx.scan_root, &[], |p, name| name == ".gradle" && parent_has_marker(p, GRADLE_MARKERS))
+        .iter()
+        .for_each(|d| ctx.remove_dir(d));
     find_dirs(&ctx.scan_root, &[], |p, name| name == "build" && parent_has_marker(p, GRADLE_MARKERS))
         .iter()
         .for_each(|d| ctx.remove_dir(d));

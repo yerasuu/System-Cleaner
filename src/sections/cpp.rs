@@ -5,9 +5,10 @@ const BUILD_MARKERS: &[&str] =
     &["CMakeLists.txt", "meson.build", "Makefile", "configure.ac", "CMakePresets.json"];
 
 pub fn run(ctx: &Ctx) {
-    // Object files, skipping node_modules entirely.
+    // Object files, skipping node_modules entirely. ".obj" is deliberately
+    // absent: on Linux it is a Wavefront 3D model, not compiler output.
     find_files(&ctx.scan_root, &["node_modules"], |_, name| {
-        name.ends_with(".o") || name.ends_with(".obj") || name.ends_with(".ko")
+        name.ends_with(".o") || name.ends_with(".ko")
     })
     .iter()
     .for_each(|f| ctx.remove_file(f));
