@@ -37,16 +37,18 @@ pub struct Ctx {
 
 impl Ctx {
     pub fn remove_dir(&self, path: &Path) {
-        if !path.exists() {
+        // symlink_metadata, not `exists()`: the latter follows the link, so a
+        // dangling symlink reported as missing and was left behind forever.
+        let Ok(metadata) = std::fs::symlink_metadata(path) else {
             return;
-        }
+        };
         if !owned_by_us(path) {
             self.skipped_foreign.fetch_add(1, Ordering::Relaxed);
             return;
         }
         // A symlink to a directory is not a directory: remove_dir_all fails
         // on it with ENOTDIR. Unlink the link and leave the target alone.
-        if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        if metadata.file_type().is_symlink() {
             self.remove_file(path);
             return;
         }

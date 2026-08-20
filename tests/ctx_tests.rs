@@ -209,3 +209,14 @@ fn rc_dump_redacts_token_shaped_values() {
         "export XDG_DATA_DIRS=/usr/local/share/applications"
     );
 }
+
+#[test]
+fn remove_dir_unlinks_a_dangling_symlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("gone");
+    std::os::unix::fs::symlink(dir.path().join("never-existed"), &link).unwrap();
+
+    ctx(false).remove_dir(&link);
+
+    assert!(std::fs::symlink_metadata(&link).is_err(), "dangling symlink left behind");
+}
