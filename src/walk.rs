@@ -10,7 +10,25 @@ const ALWAYS_SKIP: &[&str] = &[".git"];
 /// filesystems and recovery dirs where "find a dir named X" has no business
 /// looking. Matched by exact path, not by name, so a real project directory
 /// that happens to be called "run" or "dev" is never caught by accident.
-const SYSTEM_SKIP_PATHS: &[&str] = &["/proc", "/sys", "/dev", "/run", "/lost+found"];
+/// Snapshot and container-storage roots are listed too: they sit on the same
+/// filesystem (so `same_file_system` does not exclude them) and are full of
+/// paths that look exactly like build artifacts — an overlay2 layer holds the
+/// image's own node_modules, a snapper snapshot holds yesterday's copy of
+/// everything.
+const SYSTEM_SKIP_PATHS: &[&str] = &[
+    "/proc",
+    "/sys",
+    "/dev",
+    "/run",
+    "/lost+found",
+    "/boot",
+    "/.snapshots",
+    "/timeshift",
+    "/var/lib/docker",
+    "/var/lib/containers",
+    "/var/lib/lxc",
+    "/var/lib/machines",
+];
 
 /// Walk `root` collecting entries where `is_dir` matches the entry type and
 /// `pred(path, file_name)` returns true. Once an entry matches, its subtree
