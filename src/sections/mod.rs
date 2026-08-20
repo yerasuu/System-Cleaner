@@ -1,4 +1,4 @@
-mod distro;
+pub mod distro;
 mod pkgmgr;
 mod aur;
 mod cpp;

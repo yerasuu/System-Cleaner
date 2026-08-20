@@ -467,3 +467,25 @@ fn sections_run_in_the_order_they_were_given() {
     assert!(misc < zig, "registry order won over the given order:\n{stdout}");
     assert_eq!(stdout.matches("16. Misc").count(), 1, "duplicate id ran twice:\n{stdout}");
 }
+
+#[test]
+fn arch_cache_trim_is_skipped_without_pacman_contrib() {
+    let home = tempfile::tempdir().unwrap();
+    let bin_dir = tempfile::tempdir().unwrap();
+    // Only pacman on PATH, no paccache — and no matching os-release tool
+    // either, so detection falls back to this probe on any host distro.
+    let pacman = bin_dir.path().join("pacman");
+    std::fs::write(&pacman, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&pacman, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "pkg"])
+        .env("HOME", home.path())
+        .env("PATH", bin_dir.path())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("paccache not installed"), "cache trim not gated:\n{stdout}");
+    assert!(!stdout.contains("paccache -r"), "paccache invoked anyway:\n{stdout}");
+}

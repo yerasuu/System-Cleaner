@@ -28,3 +28,16 @@ fn command_exists_requires_the_execute_bit() {
     assert!(with_exec_bit);
 }
 
+
+#[test]
+fn os_release_ids_map_onto_a_package_manager_family() {
+    use system_cleaner::sections::distro::{from_id_fields, Distro};
+
+    assert_eq!(from_id_fields("cachyos", "arch"), Some(Distro::Arch));
+    assert_eq!(from_id_fields("ubuntu", "debian"), Some(Distro::Debian));
+    // Unknown remix, but it declares what it was built from.
+    assert_eq!(from_id_fields("zorin", "ubuntu debian"), Some(Distro::Debian));
+    assert_eq!(from_id_fields("rocky", "rhel centos fedora"), Some(Distro::Fedora));
+    assert_eq!(from_id_fields("alpine", ""), Some(Distro::Alpine));
+    assert_eq!(from_id_fields("plan9", ""), None);
+}
