@@ -311,7 +311,7 @@ fn main() {
         println!("{bullet}         container running as root) — rerun those with sudo yourself.");
     }
     println!();
-    println!("Note: System-level frees (journal, pacman cache, /tmp) are not reflected here.");
+    println!("Note: System-level frees (journal, pacman cache, nix store, /tmp) are not reflected here.");
     println!();
     println!("Next steps:");
     println!("  - Review shell RC files for stale exports/PATH entries");

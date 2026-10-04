@@ -71,6 +71,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 | `system` | Journal logs, thumbnails, `/tmp` and `/var/tmp` files, symlinks and empty dirs untouched for 7 days, failed units |
 | `containers` | `docker`/`podman system prune` and builder prune |
 | `misc` | Browser and application caches |
+| `nix` | `nix-collect-garbage --delete-older-than 14d`, `~/.cache/nix` |
 
 Sections run in the order given, and a repeated id runs once.
 
@@ -240,6 +241,10 @@ skipped, everything else still runs.
 - **Toolchains are not caches.** `~/.deno` holds the deno binary and every
   `deno install` script, `vendor/` next to a Gemfile holds checked-in Rails
   source: only their rebuildable parts (`~/.deno/gen`, `vendor/bundle`) go.
+- **Recent Nix generations survive.** Only profile generations older than 14
+  days are deleted before the store is collected, so a rollback target from
+  the last two weeks is always left. It runs as your user, so it covers your
+  own profiles (home-manager included), not root's.
 - **Empty temp directories need to be cold too.** A fresh empty directory in
   `/tmp` is `mkdir`-based locking, not garbage, so the 7-day rule covers
   directories and not just files.

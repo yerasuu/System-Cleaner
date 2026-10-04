@@ -15,6 +15,7 @@ pub mod environments;
 pub mod system;
 mod containers;
 mod misc;
+mod nix;
 
 use crate::ctx::Ctx;
 
@@ -45,5 +46,6 @@ pub fn all() -> Vec<Section> {
         Section { id: "system", title: "14. System — Logs, Thumbnails, Temp, Failed Units", run: system::run },
         Section { id: "containers", title: "15. Containers — Docker & Podman", run: containers::run },
         Section { id: "misc", title: "16. Misc — Application caches", run: misc::run },
+        Section { id: "nix", title: "17. Nix — Store garbage collection & fetcher cache", run: nix::run },
     ]
 }

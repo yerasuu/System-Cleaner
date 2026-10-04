@@ -9,7 +9,7 @@ fn list_sections_prints_known_ids() {
     let out = Command::new(bin()).arg("--list-sections").output().unwrap();
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
-    for id in ["pkg", "aur", "rust", "editors", "system"] {
+    for id in ["pkg", "aur", "rust", "editors", "system", "nix"] {
         assert!(stdout.contains(id), "missing section id '{id}' in:\n{stdout}");
     }
 }
