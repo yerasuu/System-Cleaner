@@ -39,5 +39,7 @@ fn os_release_ids_map_onto_a_package_manager_family() {
     assert_eq!(from_id_fields("zorin", "ubuntu debian"), Some(Distro::Debian));
     assert_eq!(from_id_fields("rocky", "rhel centos fedora"), Some(Distro::Fedora));
     assert_eq!(from_id_fields("alpine", ""), Some(Distro::Alpine));
+    // ID_LIKE=arch, but its pacman must not be treated as an Arch one.
+    assert_eq!(from_id_fields("steamos", "arch"), Some(Distro::SteamOs));
     assert_eq!(from_id_fields("plan9", ""), None);
 }

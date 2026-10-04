@@ -55,7 +55,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 
 | id | Cleans |
 |---|---|
-| `pkg` | Orphaned packages and package cache (pacman/apt/dnf/zypper/apk) |
+| `pkg` | Orphaned packages and package cache (pacman/apt/dnf/zypper/apk; skipped on SteamOS) |
 | `aur` | AUR build cache (Arch only) |
 | `cpp` | Object files and build directories |
 | `rust` | `target/` dirs, `~/.cargo` registry cache |
@@ -127,10 +127,17 @@ actually installed. Without a usable os-release it falls back to probing
 | Fedora | `fedora`, `rhel`, `centos`, `rocky`, `almalinux`, `nobara` | `dnf` |
 | openSUSE | `opensuse*`, `sles`, `suse` | `zypper` |
 | Alpine | `alpine`, `postmarketos` | `apk` |
+| SteamOS | `steamos` | none — detected by `steamos-readonly` |
 
 Optional binaries are checked before use rather than failed into: `paccache`
 ships in `pacman-contrib`, and `journalctl`/`systemctl` are absent on a
 non-systemd install.
+
+SteamOS declares `ID_LIKE=arch` but is matched before Arch, and its `pacman`
+is never touched: the root filesystem is a read-only image that every OS
+update replaces, so orphan removal needs `steamos-readonly disable` and
+whatever it frees comes back with the next update. The journal is on the
+writable `/var` and is still vacuumed.
 
 Each distro owns its own `pkg.rs` (package cleanup) and `init.rs` (logs and
 services) under [src/sections/distro/](src/sections/distro/), so a change for

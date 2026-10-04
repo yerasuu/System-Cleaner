@@ -2,6 +2,7 @@ pub mod alpine;
 pub mod arch;
 pub mod debian;
 pub mod fedora;
+pub mod steamos;
 pub mod suse;
 
 use crate::ctx::command_exists;
@@ -16,6 +17,7 @@ pub enum Distro {
     Fedora,
     Suse,
     Alpine,
+    SteamOs,
 }
 
 impl Distro {
@@ -28,12 +30,14 @@ impl Distro {
             Distro::Fedora => "dnf",
             Distro::Suse => "zypper",
             Distro::Alpine => "apk",
+            // pacman is there too, but only this tool proves the image is SteamOS.
+            Distro::SteamOs => "steamos-readonly",
         }
     }
 }
 
 const PROBE_ORDER: &[Distro] =
-    &[Distro::Arch, Distro::Debian, Distro::Fedora, Distro::Suse, Distro::Alpine];
+    &[Distro::SteamOs, Distro::Arch, Distro::Debian, Distro::Fedora, Distro::Suse, Distro::Alpine];
 
 /// /etc/os-release is the distro's own answer and it names derivatives
 /// explicitly; the PATH probe only sees which tools happen to be installed,
@@ -77,6 +81,8 @@ fn from_id(id: &str) -> Option<Distro> {
             Distro::Suse
         }
         "alpine" | "postmarketos" => Distro::Alpine,
+        // Declares ID_LIKE=arch, so it has to be matched by ID before that.
+        "steamos" => Distro::SteamOs,
         _ => return None,
     })
 }

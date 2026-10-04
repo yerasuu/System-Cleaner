@@ -8,6 +8,7 @@ pub fn run(ctx: &Ctx) {
         Some(Distro::Fedora) => distro::fedora::pkg::run(ctx),
         Some(Distro::Suse) => distro::suse::pkg::run(ctx),
         Some(Distro::Alpine) => distro::alpine::pkg::run(ctx),
+        Some(Distro::SteamOs) => distro::steamos::pkg::run(),
         None => println!("No supported package manager found (pacman/apt/dnf/zypper/apk)."),
     }
 }

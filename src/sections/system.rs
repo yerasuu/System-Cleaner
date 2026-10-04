@@ -19,6 +19,7 @@ pub fn run(ctx: &Ctx) {
         Some(Distro::Fedora) => distro::fedora::init::run(ctx),
         Some(Distro::Suse) => distro::suse::init::run(ctx),
         Some(Distro::Alpine) => distro::alpine::init::run(ctx),
+        Some(Distro::SteamOs) => distro::steamos::init::run(ctx),
         None => println!("Unknown distro — skipping log/service cleanup."),
     }
 
