@@ -5,6 +5,13 @@ pub fn run(ctx: &Ctx) {
     ctx.remove_dir(&ctx.home.join(".cache/vscode-cpptools"));
     ctx.remove_dir(&ctx.home.join(".vscode-oss/Cache"));
     ctx.remove_dir(&ctx.home.join(".vscode/Cache"));
+    for config in [".config/Code", ".config/VSCodium"] {
+        // Every extension package ever downloaded, kept for reinstalls, and
+        // V8's compiled-code cache, one dir per VS Code build: both are
+        // fetched or rebuilt on demand and only grow across updates.
+        ctx.remove_dir(&ctx.home.join(config).join("CachedExtensionVSIXs"));
+        ctx.remove_dir(&ctx.home.join(config).join("CachedData"));
+    }
     for extensions in [".vscode/extensions", ".vscode-oss/extensions"] {
         remove_obsolete_extensions(ctx, &ctx.home.join(extensions));
     }

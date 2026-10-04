@@ -66,7 +66,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 | `haskell` | `dist-newstyle`, `.stack-work`, ghcup garbage collection |
 | `zig` | `.zig-cache` (and the pre-0.12 `zig-cache`), `zig-out` |
 | `other` | Nim, D, OCaml, Crystal, Deno, Ruby, Dart/Flutter, Perl, .NET |
-| `editors` | Vim, Neovim, VS Code, JetBrains, Emacs, Helix (swap/backup files only once 7 days cold); VS Code extension versions listed in `extensions/.obsolete`, unless a running process still uses them |
+| `editors` | Vim, Neovim, VS Code, JetBrains, Emacs, Helix (swap/backup files only once 7 days cold); VS Code's `CachedExtensionVSIXs` and `CachedData`, extension versions listed in `extensions/.obsolete`, unless a running process still uses them |
 | `env` | Orphaned tool dirs and stale shell config (reports only, never deletes) |
 | `system` | Journal logs, thumbnails, `/tmp` and `/var/tmp` files, symlinks and empty dirs untouched for 7 days, failed units |
 | `containers` | `docker`/`podman system prune` and builder prune |
