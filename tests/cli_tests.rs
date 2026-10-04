@@ -713,3 +713,25 @@ fn misc_section_clears_electron_caches_but_not_their_data() {
     assert!(!stdout.contains(other.to_str().unwrap()), "non-Chromium Cache removed:\n{stdout}");
     assert!(stdout.contains(pending.to_str().unwrap()), "updater download missed:\n{stdout}");
 }
+
+#[test]
+fn steam_section_keeps_the_client_login() {
+    let home = tempfile::tempdir().unwrap();
+    let htmlcache = home.path().join(".local/share/Steam/config/htmlcache");
+    for dir in ["Default/Cache", "Default/IndexedDB"] {
+        std::fs::create_dir_all(htmlcache.join(dir)).unwrap();
+    }
+    std::fs::write(htmlcache.join("Default/Cookies"), "").unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "steam"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("Default/Cache'"), "CEF cache missed:\n{stdout}");
+    assert!(!stdout.contains("IndexedDB"), "CEF storage removed:\n{stdout}");
+    assert!(!stdout.contains("Cookies"), "Steam login removed:\n{stdout}");
+    assert!(!stdout.contains("htmlcache'"), "whole CEF profile removed:\n{stdout}");
+}
