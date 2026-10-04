@@ -756,3 +756,51 @@ fn flatpak_section_leaves_the_apps_tmp_alone() {
     assert!(!stdout.contains(cache.join("tmp").to_str().unwrap()), "app /tmp removed:\n{stdout}");
     assert!(!stdout.contains(&format!("'{}'", cache.display())), "cache dir itself removed:\n{stdout}");
 }
+
+#[test]
+fn editors_section_removes_only_extensions_vscode_marked_obsolete() {
+    let home = tempfile::tempdir().unwrap();
+    let extensions = home.path().join(".vscode/extensions");
+    for dir in ["pub.ext-1.0.0", "pub.ext-1.1.0"] {
+        std::fs::create_dir_all(extensions.join(dir)).unwrap();
+    }
+    let outside = home.path().join("keep");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(extensions.join(".obsolete"), r#"{"pub.ext-1.0.0":true,"../../keep":true}"#).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "editors"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("pub.ext-1.0.0"), "obsolete version kept:\n{stdout}");
+    assert!(!stdout.contains("pub.ext-1.1.0"), "current version removed:\n{stdout}");
+    assert!(!stdout.contains("keep"), "escaped the extensions dir:\n{stdout}");
+}
+
+#[test]
+fn obsolete_extension_still_running_is_left_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let extensions = home.path().join(".vscode/extensions");
+    let running = extensions.join("pub.ext-1.0.0");
+    std::fs::create_dir_all(&running).unwrap();
+    std::fs::write(extensions.join(".obsolete"), r#"{"pub.ext-1.0.0":true}"#).unwrap();
+    // A window opened before the update keeps its extension host running out
+    // of the old directory; the path on the command line is what gives it away.
+    // The trailing `:` keeps sh from exec-ing sleep and dropping that argument.
+    let mut host = Command::new("sh").args(["-c", "sleep 30; :"]).arg(&running).spawn().unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "editors"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    host.kill().unwrap();
+    host.wait().unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("still running"), "not reported:\n{stdout}");
+    assert!(!stdout.contains("[DRY] rm -rf"), "running extension removed:\n{stdout}");
+}
