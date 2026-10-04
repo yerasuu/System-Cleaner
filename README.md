@@ -72,6 +72,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 | `containers` | `docker`/`podman system prune` and builder prune |
 | `misc` | Browser and application caches, Electron apps' Chromium caches in `~/.config/<app>` (only where `GPUCache` marks a Chromium profile; cookies and storage stay), staged electron-updater downloads, winetricks |
 | `steam` | Steam client's CEF caches (`config/htmlcache`, never its cookies or storage), `appcache/httpcache`, logs and crash dumps older than 7 days |
+| `flatpak` | Each app's `~/.var/app/<id>/cache` (except `tmp`, the app's `/tmp`), `flatpak uninstall --unused` with flatpak's own prompt |
 | `nix` | `nix-collect-garbage --delete-older-than 14d`, `~/.cache/nix` |
 
 Sections run in the order given, and a repeated id runs once.

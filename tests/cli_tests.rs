@@ -735,3 +735,24 @@ fn steam_section_keeps_the_client_login() {
     assert!(!stdout.contains("Cookies"), "Steam login removed:\n{stdout}");
     assert!(!stdout.contains("htmlcache'"), "whole CEF profile removed:\n{stdout}");
 }
+
+#[test]
+fn flatpak_section_leaves_the_apps_tmp_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join(".var/app/com.brave.Browser/cache");
+    for dir in ["BraveSoftware", "tmp"] {
+        std::fs::create_dir_all(cache.join(dir)).unwrap();
+    }
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "flatpak"])
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(cache.join("BraveSoftware").to_str().unwrap()), "cache missed:\n{stdout}");
+    assert!(!stdout.contains(cache.join("tmp").to_str().unwrap()), "app /tmp removed:\n{stdout}");
+    assert!(!stdout.contains(&format!("'{}'", cache.display())), "cache dir itself removed:\n{stdout}");
+}

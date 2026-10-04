@@ -11,6 +11,7 @@ mod haskell;
 mod zig;
 mod other_langs;
 mod editors;
+mod flatpak;
 pub mod environments;
 pub mod system;
 mod containers;
@@ -49,5 +50,6 @@ pub fn all() -> Vec<Section> {
         Section { id: "misc", title: "16. Misc — Application caches", run: misc::run },
         Section { id: "nix", title: "17. Nix — Store garbage collection & fetcher cache", run: nix::run },
         Section { id: "steam", title: "18. Steam — Client web cache, logs & crash dumps", run: steam::run },
+        Section { id: "flatpak", title: "19. Flatpak — App caches & unused runtimes", run: flatpak::run },
     ]
 }
