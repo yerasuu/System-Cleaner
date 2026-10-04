@@ -1,3 +1,5 @@
+mod leftovers;
+
 use crate::ctx::{Ctx, command_exists};
 
 /// Dirs paired with the command that owns them. Only flagged when the
@@ -214,6 +216,7 @@ pub fn run(ctx: &Ctx) {
             println!("  -> review manually, this tool does not auto-remove it");
         }
     }
+    leftovers::run(ctx);
 
     println!();
     println!("Shell RC stale references (review manually):");

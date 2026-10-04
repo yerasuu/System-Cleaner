@@ -804,3 +804,35 @@ fn obsolete_extension_still_running_is_left_alone() {
     assert!(stdout.contains("still running"), "not reported:\n{stdout}");
     assert!(!stdout.contains("[DRY] rm -rf"), "running extension removed:\n{stdout}");
 }
+
+#[test]
+fn env_section_reports_prefixes_of_uninstalled_games_only() {
+    let home = tempfile::tempdir().unwrap();
+    let steamapps = home.path().join(".local/share/Steam/steamapps");
+    for id in ["111", "222", "3000000000"] {
+        std::fs::create_dir_all(steamapps.join("compatdata").join(id)).unwrap();
+    }
+    std::fs::write(steamapps.join("appmanifest_222.acf"), "").unwrap();
+    let library = home.path().join(".local/share/Steam");
+    let unmounted = home.path().join("sdcard");
+    std::fs::write(
+        steamapps.join("libraryfolders.vdf"),
+        format!("\"0\"\n{{\n\t\t\"path\"\t\t\"{}\"\n\t\t\"path\"\t\t\"{}\"\n}}\n", library.display(), unmounted.display()),
+    )
+    .unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "env"])
+        .env("HOME", home.path())
+        .env("PATH", "")
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("compatdata/111 "), "orphan prefix not reported:\n{stdout}");
+    assert!(!stdout.contains("compatdata/222"), "installed game reported:\n{stdout}");
+    // Non-Steam shortcut ids never have a manifest.
+    assert!(!stdout.contains("3000000000"), "shortcut prefix reported:\n{stdout}");
+    assert!(stdout.contains(unmounted.to_str().unwrap()), "unmounted library not flagged:\n{stdout}");
+    assert!(!stdout.contains("[DRY]"), "a report removed something:\n{stdout}");
+}
