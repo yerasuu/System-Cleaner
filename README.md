@@ -70,7 +70,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 | `env` | Orphaned tool dirs and stale shell config (reports only, never deletes) |
 | `system` | Journal logs, thumbnails, `/tmp` and `/var/tmp` files, symlinks and empty dirs untouched for 7 days, failed units |
 | `containers` | `docker`/`podman system prune` and builder prune |
-| `misc` | Browser and application caches |
+| `misc` | Browser and application caches, Electron apps' Chromium caches in `~/.config/<app>` (only where `GPUCache` marks a Chromium profile; cookies and storage stay), staged electron-updater downloads, winetricks |
 | `nix` | `nix-collect-garbage --delete-older-than 14d`, `~/.cache/nix` |
 
 Sections run in the order given, and a repeated id runs once.

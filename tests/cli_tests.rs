@@ -684,3 +684,32 @@ fn rust_targets_are_found_by_the_indexed_walk_not_by_delegating() {
         "target missed:\n{stdout}"
     );
 }
+
+#[test]
+fn misc_section_clears_electron_caches_but_not_their_data() {
+    let home = tempfile::tempdir().unwrap();
+    let electron = home.path().join(".config/discord");
+    for dir in ["GPUCache", "Cache", "Code Cache", "Local Storage"] {
+        std::fs::create_dir_all(electron.join(dir)).unwrap();
+    }
+    // A `Cache` with no GPUCache beside it is not known to be Chromium's.
+    let other = home.path().join(".config/someapp/Cache");
+    std::fs::create_dir_all(&other).unwrap();
+    let pending = home.path().join(".cache/bruno-updater/pending");
+    std::fs::create_dir_all(&pending).unwrap();
+
+    let out = Command::new(bin())
+        .args(["--dry-run", "--section", "misc"])
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    for dir in ["GPUCache", "Cache", "Code Cache"] {
+        let path = electron.join(dir);
+        assert!(stdout.contains(&format!("'{}'", path.display())), "{dir} missed:\n{stdout}");
+    }
+    assert!(!stdout.contains("Local Storage"), "app data removed:\n{stdout}");
+    assert!(!stdout.contains(other.to_str().unwrap()), "non-Chromium Cache removed:\n{stdout}");
+    assert!(stdout.contains(pending.to_str().unwrap()), "updater download missed:\n{stdout}");
+}
