@@ -246,6 +246,8 @@ pub fn parent_has_marker(path: &Path, markers: &[&str]) -> bool {
     };
     entries.filter_map(|e| e.ok()).any(|e| {
         let name = e.file_name().to_string_lossy().into_owned();
-        globs.iter().any(|g| name.ends_with(&g[1..]) && name.len() > g.len() - 1)
+        // `is_file` like the plain names above: a directory or a dangling
+        // link that happens to end in ".csproj" is not a project file.
+        globs.iter().any(|g| name.ends_with(&g[1..]) && name.len() > g.len() - 1) && e.path().is_file()
     })
 }
