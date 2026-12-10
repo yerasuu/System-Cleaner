@@ -53,13 +53,33 @@ fn a_home_that_does_not_exist_is_refused() {
 }
 
 #[test]
-#[ignore = "BUG: HOME=/ is accepted, so -y alone sweeps the whole filesystem without --force"]
 fn home_pointing_at_the_filesystem_root_is_refused() {
     let sb = Sandbox::new();
     // Dry run, and a section that does nothing with an empty PATH: this must
-    // stay inert even while the bug is open.
+    // stay inert even if the guard regresses.
     let run = sb.run_with_home(Some(OsStr::new("/")), ["--dry-run", "--section", "containers"], None);
-    assert_ne!(run.code, Some(0), "{}", run.all());
+    run.assert_code(1);
+    assert!(run.stderr.contains("filesystem root"), "{}", run.all());
+    assert!(!run.stdout.contains("[DRY]"), "{}", run.all());
+}
+
+#[test]
+fn every_spelling_of_the_filesystem_root_as_home_is_refused() {
+    let sb = Sandbox::new();
+    let alias = symlink("/", sb.root.join("slash"));
+    for home in [
+        OsStr::new("//"),
+        OsStr::new("/."),
+        OsStr::new("/tmp/.."),
+        OsStr::new("../../../../../../../../../../../../../../.."),
+        alias.as_os_str(),
+    ] {
+        // --yes as well: the refusal must come before the prompt logic, and
+        // the run is still dry so a regression stays inert.
+        let run = sb.run_with_home(Some(home), ["--dry-run", "--yes", "--section", "containers"], None);
+        run.assert_code(1);
+        assert!(run.stderr.contains("filesystem root"), "{home:?}: {}", run.all());
+    }
 }
 
 #[test]

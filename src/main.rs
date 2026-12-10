@@ -151,6 +151,21 @@ fn resolve_excludes(paths: &[PathBuf]) -> Vec<PathBuf> {
     resolved
 }
 
+/// True for `/` itself and for anything that is the same directory as `/`
+/// (a bind mount of the root, say), judged by device and inode rather than
+/// by spelling. A path whose metadata cannot be read is not called a root
+/// here; the `is_dir` check that follows rejects it anyway.
+fn is_filesystem_root(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    if path.parent().is_none() {
+        return true;
+    }
+    match (std::fs::metadata(path), std::fs::metadata("/")) {
+        (Ok(p), Ok(root)) => p.dev() == root.dev() && p.ino() == root.ino(),
+        _ => false,
+    }
+}
+
 fn is_root() -> bool {
     ctx::current_uid() == Some(0)
 }
@@ -176,6 +191,14 @@ fn main() {
         // relative path, and every fixed path joined onto it (`.cache/...`)
         // would then be removed from whatever directory the run started in.
         Ok(h) => match PathBuf::from(&h).canonicalize() {
+            // Every "$HOME-scoped" step would then cover the whole system,
+            // and -y — which deliberately does not cover --root / — would
+            // sweep it without --force. No flag overrides this.
+            Ok(canonical) if is_filesystem_root(&canonical) => {
+                eprintln!("$HOME '{h}' resolves to the filesystem root; refusing to run.");
+                eprintln!("Set HOME to your own home directory.");
+                std::process::exit(1);
+            }
             Ok(canonical) if canonical.is_dir() => canonical,
             _ => {
                 eprintln!("$HOME '{h}' is not a directory.");

@@ -171,6 +171,10 @@ skipped, everything else still runs.
 - **Dry run first.** `--dry-run` prints every removal and command without
   executing any of them.
 - **Confirmation.** A live run without `-y` requires typing `yes`.
+- **`$HOME` must be a real home.** An unset, empty or missing `$HOME` is
+  refused, and so is one that resolves to the filesystem root (`HOME=/`,
+  `HOME=/tmp/..`, a link to `/`): every `$HOME`-scoped step would then cover
+  the whole system, behind nothing more than `-y`. No flag overrides this.
 - **No shell.** External commands are executed with a real argv array, never
   through a shell — no quoting or injection surface.
 - **Container volumes are opt-in.** `docker system prune` removes every
