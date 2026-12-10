@@ -1,5 +1,5 @@
 [package]
-name = "system-cleaner"
+name = "tamdae-system-cleaner"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
@@ -11,6 +11,14 @@ readme = "README.md"
 keywords = ["cleanup", "linux", "disk", "cache", "cli"]
 categories = ["command-line-utilities", "filesystem"]
 exclude = [".github", "cleaner.sh", ".claude"]
+
+[lib]
+name = "system_cleaner"
+path = "src/lib.rs"
+
+[[bin]]
+name = "system-cleaner"
+path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }

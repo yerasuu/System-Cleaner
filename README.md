@@ -1,5 +1,8 @@
 # system-cleaner
 
+Published on crates.io as `tamdae-system-cleaner`; the installed command is
+`system-cleaner`.
+
 Recursive system cleanup for Linux, written in Rust. Removes distro package
 manager caches, language toolchain build artifacts, editor caches, container
 images and system logs — in one pass, with a dry-run mode that shows exactly
@@ -11,7 +14,7 @@ Rewrite of the original `cleaner.sh`, which is kept in the
 ## Install
 
 ```bash
-cargo install system-cleaner
+cargo install tamdae-system-cleaner
 ```
 
 Or from source:

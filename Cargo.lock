@@ -237,7 +237,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "system-cleaner"
+name = "tamdae-system-cleaner"
 version = "0.1.0"
 dependencies = [
  "clap",
