@@ -25,7 +25,15 @@ fn clean_app_caches(ctx: &Ctx) {
         return;
     };
     for app in apps.flatten() {
-        let Ok(entries) = std::fs::read_dir(app.path().join("cache")) else {
+        let cache = app.path().join("cache");
+        // The app owns ~/.var/app/<id> and can replace either directory
+        // with a link to anywhere; emptying "its cache" through one would
+        // delete files the sandbox never gave it access to.
+        let real_dir = |path: &std::path::Path| std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+        if !real_dir(&app.path()) || !real_dir(&cache) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&cache) else {
             continue;
         };
         for entry in entries.flatten() {

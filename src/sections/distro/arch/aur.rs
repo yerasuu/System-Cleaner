@@ -42,11 +42,13 @@ fn clean_pkg_cache(ctx: &Ctx, cache_dir: &Path) {
     };
     for entry in entries.flatten() {
         let pkg_dir = entry.path();
-        if !pkg_dir.is_dir() {
+        // `file_type` does not follow links: a link in the cache pointing at
+        // a project must not get that project's own src/ removed.
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
         let src_dir = pkg_dir.join("src");
-        if src_dir.is_dir() {
+        if std::fs::symlink_metadata(&src_dir).is_ok_and(|m| m.is_dir()) {
             ctx.remove_dir(&src_dir);
         }
         let Ok(pkg_files) = std::fs::read_dir(&pkg_dir) else {
