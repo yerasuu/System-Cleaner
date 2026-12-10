@@ -28,11 +28,18 @@ const PROJECT_MARKERS: &[&str] =
 /// (`~/.local/share/pnpm/global/5/node_modules`) and yarn
 /// (`~/.config/yarn/global/node_modules`) use. Yarn writes a package.json
 /// into that global dir, so the project-marker check alone would match it.
+///
+/// Anything *inside* another node_modules counts too: those are the
+/// dependencies of an installed package, never a project of yours. In a
+/// project the outer node_modules matches first and takes its subtree with
+/// it, so this only bites inside a global prefix — where the walk used to go
+/// past `lib/node_modules` and delete `npm/node_modules`, leaving node with a
+/// broken npm (and every global CLI with missing dependencies).
 fn is_global_store(path: &std::path::Path) -> bool {
     let mut ancestors: Vec<&str> =
         path.components().filter_map(|c| c.as_os_str().to_str()).collect();
     ancestors.pop(); // the node_modules component itself
-    ancestors.last() == Some(&"lib") || ancestors.contains(&"global")
+    ancestors.last() == Some(&"lib") || ancestors.contains(&"global") || ancestors.contains(&"node_modules")
 }
 
 pub fn run(ctx: &Ctx) {

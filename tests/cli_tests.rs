@@ -102,9 +102,12 @@ fn node_section_skips_the_global_install_prefix() {
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(scan.path().join("app/package.json"), "{}").unwrap();
     // nvm/npm global layout: <prefix>/lib/node_modules holds every globally
-    // installed CLI, so it must survive.
+    // installed CLI, so it must survive. npm itself is one of them, with its
+    // own package.json and node_modules: removing that inner node_modules
+    // left node without a working npm.
     let global = scan.path().join("versions/node/v20/lib/node_modules");
-    std::fs::create_dir_all(&global).unwrap();
+    std::fs::create_dir_all(global.join("npm/node_modules/abbrev")).unwrap();
+    std::fs::write(global.join("npm/package.json"), "{}").unwrap();
 
     let out = Command::new(bin())
         .args(["--dry-run", "--section", "node", "--root"])
