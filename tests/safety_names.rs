@@ -406,6 +406,28 @@ fn pixi_home_installation_is_not_a_project_environment() {
 }
 
 #[test]
+fn only_a_real_tool_pixi_table_header_marks_a_pyproject_as_pixi() {
+    let sb = Sandbox::new();
+    for (dir, toml) in [
+        ("exact", "[project]\nname = \"a\"\n\n[tool.pixi]\nchannels = []\n"),
+        ("indented", "[project]\nname = \"b\"\n   [tool.pixi.tasks]\nx = \"y\"\n"),
+        ("other-tool", "[project]\nname = \"c\"\n\n[tool.pixi-pack]\nx = 1\n"),
+        ("prefixed", "[project]\nname = \"d\"\n\n[tool.pixipack]\nx = 1\n"),
+        ("in-a-string", "[project]\ndescription = \"see [tool.pixi] docs\"\n"),
+        ("in-a-comment", "[project]\nname = \"e\"\n# [tool.pixi]\n"),
+    ] {
+        write(sb.h(&format!("{dir}/pyproject.toml")), toml);
+        sb.file(&format!("{dir}/.pixi/envs/default/x"));
+    }
+    sb.expect_removed(
+        &["python"],
+        &[OsStr::new("--clean-venvs")],
+        &in_home(&["exact/.pixi", "indented/.pixi"]),
+    )
+    .assert_code(0);
+}
+
+#[test]
 fn pixi_env_is_removed_only_beside_a_manifest_that_recreates_it() {
     let sb = Sandbox::new();
     write(sb.h("py/pyproject.toml"), "[project]\nname = \"x\"\n\n[tool.pixi.workspace]\nchannels = []\n");

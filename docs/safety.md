@@ -111,7 +111,7 @@ of what is passed:
   | `.bundle` | `Gemfile` |
   | `.kotlin` | `build.gradle[.kts]`, `settings.gradle[.kts]` |
   | `.venv`, `venv`, `env` | `pyvenv.cfg` *inside* the dir (`--clean-venvs`) |
-  | `.pixi` | `pixi.toml`, `pixi.lock` or a `pyproject.toml` with `[tool.pixi]`, never `~/.pixi` (`--clean-venvs`) |
+  | `.pixi` | `pixi.toml`, `pixi.lock` or a `pyproject.toml` with a `[tool.pixi]` or `[tool.pixi.*]` table header line, never `~/.pixi` (`--clean-venvs`) |
   | `.tox`, `_opam`, `.dart_tool` | nothing — unique names, but `--clean-venvs` gates them |
 
   | `node_modules` | `package.json`, `deno.json[c]`, `bun.lockb` or `pnpm-workspace.yaml` |

@@ -119,8 +119,16 @@ fn is_pixi_project_env(ctx: &Ctx, path: &Path) -> bool {
         return true;
     }
     let pyproject = project.join("pyproject.toml");
-    pyproject.is_file()
-        && std::fs::read_to_string(&pyproject).is_ok_and(|text| text.contains("[tool.pixi"))
+    pyproject.is_file() && std::fs::read_to_string(&pyproject).is_ok_and(|text| has_pixi_table(&text))
+}
+
+/// A `[tool.pixi]` table or one of its subtables (`[tool.pixi.tasks]`) as a
+/// header of its own line. A substring match also took `[tool.pixi-pack]`,
+/// some other tool's table, and a `[tool.pixi` inside a string or comment.
+fn has_pixi_table(pyproject: &str) -> bool {
+    pyproject.lines().map(str::trim_start).any(|line| {
+        line.strip_prefix("[tool.pixi").is_some_and(|rest| rest.starts_with(']') || rest.starts_with('.'))
+    })
 }
 
 /// True when `foo.pyc`/`foo.pyo` has `foo.py` as a regular file beside it.
