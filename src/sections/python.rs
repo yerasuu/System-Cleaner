@@ -39,15 +39,28 @@ pub fn run(ctx: &Ctx) {
     .for_each(|d| ctx.remove_dir(d));
 
     if command_exists("pip") {
-        let cache = ctx.tool_paths(&[".cache/pip"], &[("XDG_CACHE_HOME", "pip"), ("PIP_CACHE_DIR", "")]);
+        // pip.conf can move the cache too; `pip cache dir` knows.
+        let mut cache = ctx.tool_paths(&[".cache/pip"], &[("XDG_CACHE_HOME", "pip"), ("PIP_CACHE_DIR", "")]);
+        cache.extend(ctx.queried_paths("pip", &["cache", "dir"]));
         ctx.run_cmd_on("pip", &["cache", "purge"], &cache);
     }
     if command_exists("conda") {
-        // Package caches of the usual installs; a conda living elsewhere is
-        // only covered through CONDA_PKGS_DIRS / CONDA_PREFIX.
+        // The usual installs, whole: `pkgs_dirs` in a .condarc can point
+        // anywhere below them, and conda has no quick read-only query for
+        // it. A conda living elsewhere is only covered through
+        // CONDA_PKGS_DIRS / CONDA_PREFIX.
         let pkgs = ctx.tool_paths(
-            &[".conda/pkgs", "miniconda3/pkgs", "anaconda3/pkgs", "miniforge3/pkgs", "mambaforge/pkgs"],
-            &[("CONDA_PKGS_DIRS", ""), ("CONDA_PREFIX", "pkgs")],
+            &[
+                ".conda",
+                "miniconda3",
+                "anaconda3",
+                "miniforge3",
+                "mambaforge",
+                "micromamba",
+                ".local/share/conda",
+                "/opt/conda",
+            ],
+            &[("CONDA_PKGS_DIRS", ""), ("CONDA_PREFIX", "")],
         );
         ctx.run_cmd_on("conda", &["clean", "--all", "-y"], &pkgs);
     }

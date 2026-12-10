@@ -1,8 +1,10 @@
+use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 /// Upper bound on paths handed to a single external command. Well under
 /// ARG_MAX, and it keeps a `sudo rm` on a log directory with thousands of
@@ -218,6 +220,34 @@ impl Ctx {
         paths
     }
 
+    /// The data locations a tool reports for itself (`gem env gempath`,
+    /// `go env GOCACHE GOMODCACHE`), for `run_cmd_on` targets alongside
+    /// `tool_paths`. Those catch a location set through an env var; one set
+    /// in the tool's own config file, or by a version manager, only the tool
+    /// knows.
+    ///
+    /// Asked only when an `--exclude` is present: without one `run_cmd_on`
+    /// skips nothing, and a run should not start a dozen tools for nothing.
+    /// Every line of output, and every `:`-separated entry of it, that is an
+    /// absolute path counts; anything else is ignored. A tool that fails,
+    /// hangs past `QUERY_TIMEOUT` or prints nothing adds nothing — the
+    /// defaults still apply, and the run goes on.
+    pub fn queried_paths(&self, program: &str, args: &[&str]) -> Vec<PathBuf> {
+        if self.excludes.is_empty() {
+            return Vec::new();
+        }
+        let Some(output) = query_bounded(program, args) else {
+            return Vec::new();
+        };
+        output
+            .lines()
+            .flat_map(|line| std::iter::once(line).chain(line.split(':')))
+            .map(|entry| Path::new(entry.trim()))
+            .filter(|path| path.is_absolute())
+            .map(Path::to_path_buf)
+            .collect()
+    }
+
     /// Run `program` once per chunk of `paths`, each chunk preceded by
     /// `fixed` (e.g. `["rm", "-f"]` for a sudo call). A single invocation
     /// with thousands of paths would hit ARG_MAX and fail entirely.
@@ -267,6 +297,56 @@ impl Ctx {
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
     }
+}
+
+/// Longest a `queried_paths` tool may take. `docker info` against a daemon
+/// that accepts the connection and never answers would otherwise hold the
+/// whole run.
+const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// More than any path list a tool prints; a runaway output is cut here
+/// rather than read into memory.
+const QUERY_MAX_OUTPUT: u64 = 1 << 20;
+
+/// `program args` with stdin and stderr closed off, its stdout if it exits
+/// 0 within `QUERY_TIMEOUT`. A tool still running then is killed. The
+/// output is read on its own thread, so neither a full pipe nor a
+/// grandchild holding stdout open can stall the wait.
+fn query_bounded(program: &str, args: &[&str]) -> Option<String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        let read = stdout.take(QUERY_MAX_OUTPUT).read_to_end(&mut buffer).map(|_| buffer);
+        // The receiver is gone once the query timed out; nothing to tell.
+        let _ = sender.send(read);
+    });
+    let deadline = Instant::now() + QUERY_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                // Best effort: a child that is already gone cannot be killed.
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
+        return None;
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let bytes = receiver.recv_timeout(remaining).ok()?.ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Asks sudo for credentials once, up front, instead of letting each of the

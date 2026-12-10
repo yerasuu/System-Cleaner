@@ -8,7 +8,15 @@ pub fn run(ctx: &Ctx) {
     // are matched directly below instead, so the project a run cleans no
     // longer depends on where it was started.
     if command_exists("ghcup") {
-        let ghcup = ctx.tool_paths(&[".ghcup"], &[("GHCUP_INSTALL_BASE_PREFIX", ".ghcup")]);
+        let mut ghcup = ctx.tool_paths(&[".ghcup"], &[("GHCUP_INSTALL_BASE_PREFIX", ".ghcup")]);
+        // With GHCUP_USE_XDG_DIRS set ghcup keeps its data and cache in the
+        // XDG dirs instead.
+        if std::env::var_os("GHCUP_USE_XDG_DIRS").is_some() {
+            ghcup.extend(ctx.tool_paths(
+                &[".local/share/ghcup", ".cache/ghcup"],
+                &[("XDG_DATA_HOME", "ghcup"), ("XDG_CACHE_HOME", "ghcup")],
+            ));
+        }
         ctx.run_cmd_on("ghcup", &["gc", "-h"], &ghcup);
         ctx.run_cmd_on("ghcup", &["gc", "-c"], &ghcup);
     }

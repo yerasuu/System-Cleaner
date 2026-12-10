@@ -50,24 +50,36 @@ pub fn run(ctx: &Ctx) {
     .for_each(|d| ctx.remove_dir(d));
 
     if command_exists("npm") {
-        let cache = ctx.tool_paths(&[".npm/_cacache"], &[("npm_config_cache", ""), ("NPM_CONFIG_CACHE", "")]);
+        let mut cache = ctx.tool_paths(&[".npm/_cacache"], &[("npm_config_cache", ""), ("NPM_CONFIG_CACHE", "")]);
+        // `cache=` in an .npmrc moves it without any env var.
+        cache.extend(ctx.queried_paths("npm", &["config", "get", "cache"]));
         ctx.run_cmd_on("npm", &["cache", "clean", "--force"], &cache);
     }
     ctx.remove_dir(&ctx.home.join(".npm/_cacache"));
     ctx.remove_dir(&ctx.home.join(".npm/_logs"));
 
     if command_exists("yarn") {
-        let cache = ctx.tool_paths(
+        let mut cache = ctx.tool_paths(
             &[".cache/yarn", ".yarn/berry/cache"],
             &[("XDG_CACHE_HOME", "yarn"), ("YARN_CACHE_FOLDER", "")],
         );
+        // Berry answers the first (cacheFolder in .yarnrc.yml), classic the
+        // second; each prints nothing usable for the other.
+        cache.extend(ctx.queried_paths("yarn", &["config", "get", "cacheFolder"]));
+        cache.extend(ctx.queried_paths("yarn", &["cache", "dir"]));
         ctx.run_cmd_on("yarn", &["cache", "clean"], &cache);
     }
     ctx.remove_dir(&ctx.home.join(".cache/yarn"));
     ctx.remove_dir(&ctx.home.join(".yarn/cache"));
 
     if command_exists("pnpm") {
-        let store = ctx.tool_paths(&[".local/share/pnpm/store"], &[("XDG_DATA_HOME", "pnpm/store")]);
+        // ~/.pnpm-store is where pnpm before v7 kept it; `store-dir` in an
+        // .npmrc puts it anywhere, which only `pnpm store path` reports.
+        let mut store = ctx.tool_paths(
+            &[".local/share/pnpm/store", ".pnpm-store"],
+            &[("XDG_DATA_HOME", "pnpm/store"), ("PNPM_HOME", "")],
+        );
+        store.extend(ctx.queried_paths("pnpm", &["store", "path"]));
         ctx.run_cmd_on("pnpm", &["store", "prune"], &store);
     }
     ctx.remove_dir(&ctx.home.join(".local/share/pnpm/store"));

@@ -159,8 +159,20 @@ of what is passed:
   too). Every place a tool is known to use counts, default and relocated
   (`GOCACHE`, `GOMODCACHE`/`GOPATH`, `PIP_CACHE_DIR`, `UV_CACHE_DIR`,
   `npm_config_cache`, `CARGO_HOME`, `XDG_*_HOME`, ...), so excluding `~/go`
-  stops `go clean -cache` as well as `-modcache`. Covered: npm, yarn, pnpm,
-  go, pip, conda, uv, pixi, gem, deno, ghcup, `cargo cache`, yay/paru,
+  stops `go clean -cache` as well as `-modcache`. A location set in a
+  tool's own config file is found too: when an `--exclude` is given (and
+  only then), the tool is asked where its data is with a read-only query —
+  `gem env gempath`, `npm config get cache`, `yarn config get cacheFolder`
+  / `yarn cache dir`, `pnpm store path`, `go env GOCACHE GOMODCACHE`, `pip
+  cache dir`, `docker info` / `podman info` (storage root) — in a dry run
+  too. A query that fails, prints nothing usable or takes over 10 s adds
+  nothing and the run goes on with the known places. Version-manager trees
+  count as gem's (`~/.rbenv`, `~/.rvm`, `~/.asdf/installs/ruby`,
+  `~/.local/share/mise`, `~/.rubies`), whole conda installs as conda's
+  (`~/miniconda3`, `~/anaconda3`, `~/micromamba`, `~/.local/share/conda`,
+  `/opt/conda`, `CONDA_PREFIX`), `~/.pnpm-store` and `PNPM_HOME` as
+  pnpm's, and the XDG dirs as ghcup's under `GHCUP_USE_XDG_DIRS`.
+  Covered: npm, yarn, pnpm, go, pip, conda, uv, pixi, gem, deno, ghcup, `cargo cache`, yay/paru,
   docker and podman (rootful and rootless storage), flatpak, nix, journald
   and the distro package caches (`/var/cache/{pacman/pkg,apt,dnf,zypp,apk}`).
   Commands with no path of their own — package autoremove, `systemctl

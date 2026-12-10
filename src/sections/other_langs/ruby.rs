@@ -4,8 +4,24 @@ use std::path::Path;
 
 pub fn run(ctx: &Ctx) {
     if command_exists("gem") {
-        // Old versions are removed from every gem dir the user can write to.
-        let gems = ctx.tool_paths(&[".gem", ".local/share/gem"], &[("GEM_HOME", ""), ("GEM_PATH", "")]);
+        // Old versions are removed from every gem dir the user can write to,
+        // and those of a version-manager Ruby (rbenv, rvm, asdf, mise,
+        // chruby) live under the manager's tree, not under ~/.gem: the
+        // managers' default roots count, and so does whatever gem itself
+        // reports as its path.
+        let mut gems = ctx.tool_paths(
+            &[".gem", ".local/share/gem", ".rbenv", ".rvm", ".asdf/installs/ruby", ".local/share/mise", ".rubies"],
+            &[
+                ("GEM_HOME", ""),
+                ("GEM_PATH", ""),
+                ("RBENV_ROOT", ""),
+                ("rvm_path", ""),
+                ("ASDF_DATA_DIR", "installs/ruby"),
+                ("MISE_DATA_DIR", ""),
+                ("XDG_DATA_HOME", "mise"),
+            ],
+        );
+        gems.extend(ctx.queried_paths("gem", &["env", "gempath"]));
         ctx.run_cmd_on("gem", &["cleanup"], &gems);
     }
     // ~/.bundle/config carries credentials for private gem sources; only a

@@ -448,6 +448,24 @@ impl Sandbox {
         self.spawn(cmd, stdin)
     }
 
+    /// `run` with extra environment variables on top of the sandbox's own.
+    /// `HOME` and `PATH` may not be among them: those are the sandbox.
+    pub fn run_with_env<I, S>(&self, env: &[(&str, &OsStr)], args: I) -> Run
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        assert!(
+            env.iter().all(|(key, _)| *key != "HOME" && *key != "PATH"),
+            "SAFETY: HOME and PATH belong to the sandbox"
+        );
+        let args: Vec<OsString> = args.into_iter().map(|a| a.as_ref().to_os_string()).collect();
+        self.guard(&args, None);
+        let mut cmd = self.base_command();
+        cmd.envs(env.iter().copied()).args(&args);
+        self.spawn(cmd, None)
+    }
+
     /// Dry run (must change nothing), then live run of `sections`, which
     /// must remove exactly `gone` — paths relative to the sandbox root, each
     /// standing for its subtree. Returns the live run for further checks.

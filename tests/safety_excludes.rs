@@ -328,10 +328,11 @@ fn excluded_cache_is_not_handed_to_the_tool_that_owns_it() {
         go
     ]);
     run.assert_code(0);
-    assert!(
-        sb.calls().is_empty(),
-        "tools were run over excluded caches: {:?}",
-        sb.calls()
+    // Only the read-only location queries an exclude brings along.
+    assert_eq!(
+        sb.calls(),
+        ["npm config get cache", "go env GOCACHE GOMODCACHE"],
+        "tools were run over excluded caches"
     );
 }
 
@@ -364,7 +365,20 @@ fn an_exclude_below_or_above_a_tool_cache_skips_the_tool_and_says_so() {
     run.assert_code(0);
     // go's build cache lives under the excluded ~/.cache as well, so every
     // go command is skipped; docker's storage is not excluded and it runs.
-    assert_eq!(sb.calls(), ["docker system prune -af", "docker builder prune -af"], "{}", run.all());
+    assert_eq!(
+        sb.calls(),
+        [
+            "npm config get cache",
+            "go env GOCACHE GOMODCACHE",
+            "pip cache dir",
+            "docker info -f {{.DockerRootDir}}",
+            "docker system prune -af",
+            "docker builder prune -af",
+            "podman info --format {{.Store.GraphRoot}}",
+        ],
+        "{}",
+        run.all()
+    );
     for skipped in [
         "npm cache clean --force",
         "go clean -cache",
@@ -397,7 +411,7 @@ fn a_skipped_tool_is_announced_in_the_dry_run_and_never_as_dry() {
         "{}",
         run.all()
     );
-    assert!(sb.calls().is_empty());
+    assert_eq!(sb.calls(), ["npm config get cache"]);
 }
 
 #[test]
@@ -412,7 +426,14 @@ fn an_unrelated_exclude_does_not_stop_a_tool_from_cleaning_its_cache() {
     run.assert_code(0);
     assert_eq!(
         sb.calls(),
-        ["npm cache clean --force", "go clean -cache", "go clean -modcache", "go clean -testcache"]
+        [
+            "npm config get cache",
+            "npm cache clean --force",
+            "go env GOCACHE GOMODCACHE",
+            "go clean -cache",
+            "go clean -modcache",
+            "go clean -testcache"
+        ]
     );
     assert!(present(sb.h(".npm/_logs/l")));
 }
