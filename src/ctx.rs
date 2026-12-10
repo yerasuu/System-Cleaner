@@ -57,8 +57,24 @@ pub struct Ctx {
 impl Ctx {
     /// True when `--exclude` covers `path`, either because it sits inside a
     /// protected tree or because it contains one.
+    ///
+    /// Excludes are canonical, a removal path need not be: `~/.cache` linked
+    /// to another disk makes `~/.cache/mozilla` and the canonical exclude
+    /// two spellings of one directory. The path is therefore also compared
+    /// with its parent resolved, and fully resolved, so that neither a
+    /// symlinked ancestor nor a protected link target slips through.
     pub fn is_protected(&self, path: &Path) -> bool {
-        self.excludes.iter().any(|ex| path.starts_with(ex) || ex.starts_with(path))
+        if self.excludes.is_empty() {
+            return false;
+        }
+        let covered = |p: &Path| self.excludes.iter().any(|ex| p.starts_with(ex) || ex.starts_with(p));
+        let through_parent = || {
+            let parent = path.parent()?.canonicalize().ok()?;
+            Some(parent.join(path.file_name()?))
+        };
+        covered(path)
+            || through_parent().is_some_and(|real| covered(&real))
+            || path.canonicalize().is_ok_and(|real| covered(&real))
     }
 
     fn protect(&self, path: &Path) -> bool {
@@ -70,6 +86,10 @@ impl Ctx {
     }
 
     pub fn remove_dir(&self, path: &Path) {
+        // Drops a trailing slash or `/.`: with one, lstat resolves a symlink
+        // and reports the directory behind it, and remove_dir_all then
+        // empties that directory before failing on the link itself.
+        let path = &path.components().collect::<PathBuf>();
         // symlink_metadata, not `exists()`: the latter follows the link, so a
         // dangling symlink reported as missing and was left behind forever.
         let Ok(metadata) = std::fs::symlink_metadata(path) else {
