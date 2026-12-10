@@ -77,14 +77,21 @@ pub fn mask_secret(line: &str) -> String {
     while let Some(offset) = line[cursor..].find('=') {
         let eq = cursor + offset;
         let name = name_before(line, eq);
+        if name.is_empty() {
+            // Not an assignment, so no value to skip: an assignment may
+            // still follow inside what comes next (`="API_KEY"=x`, a header
+            // masked away in front of it on an earlier pass).
+            cursor = eq + 1;
+            continue;
+        }
         let (inner_start, inner_end, outer_end) = value_span(line, eq + 1);
         let value = &line[inner_start..inner_end];
 
         let quoted_whole = inner_start != eq + 1;
-        if !name.is_empty()
-            && (name_looks_sensitive(name)
-                || looks_like_a_token(value)
-                || (!quoted_whole && holds_sensitive_assignment(value)))
+        if name_looks_sensitive(name)
+            || looks_like_a_token(value)
+            || (!quoted_whole && holds_sensitive_assignment(value))
+            || (quoted_whole && url_userinfo_may_hold_space(value))
         {
             out.push_str(&line[copied..=eq]);
             out.push_str("<redacted>");
@@ -107,8 +114,9 @@ pub fn mask_secret(line: &str) -> String {
 /// The line is split into statements first (at `;`, `&&`, `||`, `|`, `&`
 /// outside quotes), since `set -gx PATH x; set -gx API_KEY v` holds a
 /// second assignment the first statement says nothing about. Credentials
-/// inside URLs are masked last, over the whole line: `scheme://user:pass@`
-/// carries a password whatever the variable is called.
+/// handed to a command (`curl -u user:pass`, an `Authorization:` header,
+/// `--password pw`) and inside URLs are masked last, over the whole line:
+/// they carry a secret whatever the variable or alias is called.
 pub fn mask_rc_line(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut start = 0;
@@ -118,7 +126,7 @@ pub fn mask_rc_line(line: &str) -> String {
         out.push_str(&line[end..next]);
         start = next;
     }
-    mask_url_credentials(&out)
+    mask_url_credentials(&mask_command_credentials(&out))
 }
 
 /// `(end, next)` for each statement of `line`: the statement is
@@ -183,7 +191,11 @@ fn mask_fish_set(line: &str) -> Option<String> {
                 offset = token_end;
             }
             Some(name) => {
-                if name_looks_sensitive(name) || looks_like_a_token(token) || holds_sensitive_assignment(token) {
+                if name_looks_sensitive(name)
+                    || looks_like_a_token(token)
+                    || holds_sensitive_assignment(token)
+                    || url_userinfo_may_hold_space(&line[token_start..])
+                {
                     return Some(format!("{}<redacted>", &line[..token_start]));
                 }
                 return None;
@@ -198,14 +210,26 @@ fn name_looks_sensitive(name: &str) -> bool {
 }
 
 /// The identifier immediately left of the `=` at `eq`, empty when there is
-/// none (`[ "$x" = "y" ]` is a comparison, not an assignment).
+/// none (`[ "$x" = "y" ]` is a comparison, not an assignment). A quoted
+/// identifier (`export 'PASSWORD'=x`, which the shell reads as
+/// `PASSWORD=x`) is returned without its quotes.
 fn name_before(line: &str, eq: usize) -> &str {
     let bytes = line.as_bytes();
-    let mut start = eq;
-    while start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
+    let is_name = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let quote = match eq.checked_sub(1).map(|i| bytes[i]) {
+        Some(q @ (b'\'' | b'"')) => Some(q),
+        _ => None,
+    };
+    let end = if quote.is_some() { eq - 1 } else { eq };
+    let mut start = end;
+    while start > 0 && is_name(bytes[start - 1]) {
         start -= 1;
     }
-    &line[start..eq]
+    match quote {
+        Some(q) if start > 0 && bytes[start - 1] == q && start < end => &line[start..end],
+        Some(_) => "",
+        None => &line[start..end],
+    }
 }
 
 /// Byte extent of the value starting at `start`, as
@@ -217,9 +241,14 @@ fn name_before(line: &str, eq: usize) -> &str {
 /// quoted segment reports its bounds without the quotes; any other word is
 /// reported whole. A construct that never closes takes the rest of the
 /// line: when the end is uncertain, everything after `=` is the value.
+///
+/// Unmatched `)` at the end of the word close a subshell the assignment sits
+/// in (`(export API_KEY=x)`): the shell never reads them as part of the
+/// value, so they stay outside it and in the output.
 fn value_span(line: &str, start: usize) -> (usize, usize, usize) {
     let bytes = line.as_bytes();
-    let end = word_end(bytes, start);
+    let word = word_end(bytes, start);
+    let end = word - unmatched_closing_parens(bytes, start, word);
     match bytes.get(start) {
         Some(b'"' | b'\'') => match skip_construct(bytes, start, 0) {
             Some(after) if after == end => (start + 1, end - 1, end),
@@ -250,6 +279,41 @@ fn word_end(bytes: &[u8], start: usize) -> usize {
         }
     }
     bytes.len()
+}
+
+/// How many raw `)` end `bytes[start..end]` without a `(` of their own in
+/// it. Parentheses inside a quote or substitution do not count; a construct
+/// that does not close within the word gives 0, keeping the word whole.
+fn unmatched_closing_parens(bytes: &[u8], start: usize, end: usize) -> usize {
+    let mut depth = 0usize;
+    let mut tail = 0;
+    let mut i = start;
+    while i < end {
+        if opens_construct(bytes, i) {
+            match skip_construct(bytes, i, 0) {
+                Some(after) if after <= end => {
+                    i = after;
+                    tail = 0;
+                    continue;
+                }
+                _ => return 0,
+            }
+        }
+        match bytes[i] {
+            b'(' => {
+                depth += 1;
+                tail = 0;
+            }
+            b')' if depth > 0 => {
+                depth -= 1;
+                tail = 0;
+            }
+            b')' => tail += 1,
+            _ => tail = 0,
+        }
+        i += 1;
+    }
+    tail
 }
 
 /// Constructs inside which whitespace and separators do not end a word.
@@ -352,6 +416,166 @@ fn skip_construct(bytes: &[u8], i: usize, depth: usize) -> Option<usize> {
 /// then.
 fn holds_sensitive_assignment(value: &str) -> bool {
     value.match_indices('=').any(|(eq, _)| name_looks_sensitive(name_before(value, eq)))
+}
+
+/// True when `value` holds a `scheme://` whose authority is cut by
+/// whitespace before an `@` further on: `"postgres://u:pa ss@host"` is a
+/// password with a space in it, which `mask_url_credentials` — ending the
+/// authority at the first whitespace — would print half of. Only asked of a
+/// whole quoted value (or fish's), where the space cannot end the word; the
+/// whole value is masked then, at the cost of a sentence that merely
+/// mentions a URL and an `@`.
+fn url_userinfo_may_hold_space(value: &str) -> bool {
+    value.match_indices("://").any(|(at, _)| {
+        let authority = &value[at + 3..];
+        authority
+            .find(char::is_whitespace)
+            .is_some_and(|space| !authority[..space].contains('/') && authority[space..].contains('@'))
+    })
+}
+
+/// Long options whose separate-word value is a credential
+/// (`--password pw`, `--token t`); the `--opt=value` form is an assignment
+/// and `mask_secret` already covers it.
+const SECRET_OPTION_HINTS: &[&str] = &["password", "passwd", "token", "secret"];
+
+/// Options whose value is `user:password` (curl and friends).
+const USER_OPTIONS: &[&str] = &["-u", "-U", "--user", "--proxy-user"];
+
+/// Masks the credentials a command line hands over in plain sight:
+/// `-u user:pass` (the part after the first `:`), `--password pw`, and the
+/// value of an `Authorization:` header or of a header named like a secret
+/// (`X-Api-Key: ...`), keeping an auth scheme (`Bearer`, `Basic`) readable.
+///
+/// Quoting is only followed as far as needed to find the end of a value:
+/// these sit inside alias and function bodies, already within quotes, so a
+/// word starts after whitespace or a quote and ends at the next one. An
+/// unclosed quote runs the value to the end of the line.
+fn mask_command_credentials(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let mut secrets: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let word_start = i == 0 || matches!(bytes[i - 1], b' ' | b'\t' | b'\'' | b'"');
+        if !word_start || matches!(bytes[i], b' ' | b'\t' | b'\'' | b'"') {
+            i += 1;
+            continue;
+        }
+        let word_end = bytes[i..]
+            .iter()
+            .position(|b| matches!(b, b' ' | b'\t' | b'\'' | b'"'))
+            .map_or(bytes.len(), |off| i + off);
+        let word = &line[i..word_end];
+        let found = if USER_OPTIONS.contains(&word) {
+            argument_span(bytes, word_end).and_then(|(start, end)| {
+                let colon = line[start..end].find(':')?;
+                Some((start + colon + 1, end))
+            })
+        } else if let Some(option) = word
+            .strip_prefix("--")
+            .filter(|option| option.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        {
+            let lowered = option.to_ascii_lowercase();
+            if SECRET_OPTION_HINTS.iter().any(|hint| lowered.contains(hint)) {
+                argument_span(bytes, word_end).filter(|&(start, _)| bytes.get(start) != Some(&b'-'))
+            } else {
+                None
+            }
+        } else if let Some(header) = word.strip_suffix(':').filter(|header| is_secret_header(header)) {
+            let has_scheme =
+                header.eq_ignore_ascii_case("authorization") || header.eq_ignore_ascii_case("proxy-authorization");
+            header_value_span(bytes, word_end, has_scheme)
+        } else {
+            None
+        };
+        // Past the value whether or not it is masked now: a value masked on
+        // an earlier pass must not be read as an option of its own on this
+        // one, or a second pass would mask what the first left alone.
+        i = match found {
+            Some((start, end)) => {
+                if start < end && &line[start..end] != "<redacted>" {
+                    secrets.push((start, end));
+                }
+                end.max(word_end)
+            }
+            None => word_end,
+        };
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut copied = 0;
+    for (start, end) in secrets {
+        out.push_str(&line[copied..start]);
+        out.push_str("<redacted>");
+        copied = end;
+    }
+    out.push_str(&line[copied..]);
+    out
+}
+
+/// A header name (`Authorization`, `X-Api-Key`, `Private-Token`) whose
+/// value is a credential.
+fn is_secret_header(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && (name.to_ascii_lowercase().contains("authorization") || name_looks_sensitive(name))
+}
+
+/// The argument after `from`: past blanks, then either a quoted string (its
+/// inside) or a run up to whitespace or a quote, backslash escapes
+/// included. `None` when the line ends first. Both ends are ASCII positions
+/// or the line's end.
+fn argument_span(bytes: &[u8], from: usize) -> Option<(usize, usize)> {
+    let start = from + bytes[from..].iter().position(|b| !matches!(b, b' ' | b'\t'))?;
+    // `-ume:pw` glued to its option is not followed; a blank is required so
+    // that `--token'` closing an alias is not read as a quoted argument.
+    if from == start {
+        return None;
+    }
+    if let quote @ (b'\'' | b'"') = bytes[start] {
+        return Some((start + 1, quoted_end(bytes, start + 1, quote)));
+    }
+    let mut i = start;
+    while i < bytes.len() && !matches!(bytes[i], b' ' | b'\t' | b'\'' | b'"') {
+        i += if bytes[i] == b'\\' { 2 } else { 1 };
+    }
+    Some((start, i.min(bytes.len())))
+}
+
+/// Index of the unescaped `quote` closing a string that starts at `from`,
+/// or the line's end when there is none.
+fn quoted_end(bytes: &[u8], from: usize, quote: u8) -> usize {
+    let mut i = from;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if quote == b'"' => i += 2,
+            b if b == quote => return i,
+            _ => i += 1,
+        }
+    }
+    bytes.len()
+}
+
+/// A header's value after the `Name:` ending at `from`: to the closing
+/// quote of the string it sits in, or the line's end. For an
+/// authorization header a leading scheme word stays readable.
+fn header_value_span(bytes: &[u8], from: usize, has_scheme: bool) -> Option<(usize, usize)> {
+    let mut start = from + bytes[from..].iter().position(|b| !matches!(b, b' ' | b'\t'))?;
+    if start == from {
+        return None;
+    }
+    let mut end = start;
+    while end < bytes.len() && !matches!(bytes[end], b'\'' | b'"') {
+        end += if bytes[end] == b'\\' { 2 } else { 1 };
+    }
+    let end = end.min(bytes.len());
+    if has_scheme {
+        let scheme = bytes[start..end].iter().take_while(|b| b.is_ascii_alphabetic()).count();
+        let after = start + scheme;
+        if scheme > 0 && after < end && matches!(bytes[after], b' ' | b'\t') {
+            start = after + bytes[after..end].iter().take_while(|b| matches!(b, b' ' | b'\t')).count();
+        }
+    }
+    Some((start, end))
 }
 
 /// Masks the secret part of every `scheme://userinfo@host` on the line: the

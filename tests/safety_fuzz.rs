@@ -55,6 +55,13 @@ const LINE_TOKENS: &[&str] = &[
     "\u{a0}",
     "\u{2028}",
     "--token",
+    "-u ",
+    "Authorization: ",
+    "Bearer ",
+    "(",
+    ")",
+    "://",
+    "@",
 ];
 
 fn random_line(rng: &mut Rng) -> String {
@@ -78,10 +85,13 @@ fn masking_never_panics_settles_and_leaves_plain_lines_alone() {
                 twice,
                 "seed {seed}: masking does not settle for {line:?}"
             );
-            if !line.contains('=') && !line.contains("set ") {
+            // `--token value` and `Name: value` are credentials without an
+            // `=`; `:` and `--` mark every line that can hold one.
+            if !line.contains('=') && !line.contains("set ") && !line.contains(':') && !line.contains("--") {
                 assert_eq!(masked, line, "seed {seed}: a line with no assignment changed");
             }
-            let bound = line.len() + "<redacted>".len() * (line.matches('=').count() + 1);
+            let markers = line.matches('=').count() + line.matches(':').count() + line.matches("--").count();
+            let bound = line.len() + "<redacted>".len() * (markers + 1);
             assert!(
                 masked.len() <= bound,
                 "seed {seed}: output grew past any redaction for {line:?}"

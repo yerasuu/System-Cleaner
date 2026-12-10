@@ -67,9 +67,16 @@ of what is passed:
   quoted parts (`'a'b`), `$'...'`, `$(...)` and backticks — and a line is
   split into statements first, so `set -gx PATH x; set -gx API_KEY v` masks
   the second one; when a quote or substitution never closes, the rest of the
-  line is masked. Credentials in a URL (`scheme://user:pass@host`) lose the
+  line is masked. A quoted name (`export 'PASSWORD'=x`) is judged without
+  its quotes, and a `)` closing a subshell around the assignment stays
+  visible. Credentials in a URL (`scheme://user:pass@host`) lose the
   password — or the whole userinfo when it is a bare token — whatever the
-  variable is called.
+  variable is called; a quoted value whose URL password may hold a space
+  (`"postgres://u:pa ss@host"`) is masked whole. Credentials handed to a
+  command lose the secret part too: `-u`/`--user user:pass` (after the
+  `:`), `--password`/`--token`/`--secret <value>`, and the value of an
+  `Authorization:` header (its `Bearer`/`Basic` scheme stays) or of a
+  header named like a secret (`X-Api-Key:`).
   `PATH` edits and `source` lines stay readable. The files read are
   `.bashrc`, `.bash_profile`, `.bash_aliases`, `.zshrc`, `.zshenv`,
   `.zprofile`, `.profile`, `config.fish` and `~/.config/fish/conf.d/*.fish`.

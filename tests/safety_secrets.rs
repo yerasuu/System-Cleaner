@@ -362,3 +362,126 @@ fn deep_or_unclosed_constructs_are_masked_in_bounded_time() {
         let _ = mask_rc_line(&line);
     }
 }
+
+#[test]
+fn a_url_password_with_whitespace_inside_quotes_is_never_printed() {
+    for line in [
+        "export DB=\"postgres://u:pa LEAKED@host/db\"",
+        "export DB='postgres://u:pa LEAKED more@host/db'",
+        "DB=\"mysql://u:a\tLEAKED@h\" EDITOR=vim",
+        "alias db='psql \"postgres://u:p LEAKED@h/db\"'",
+        "set -gx DB \"postgres://u:pa LEAKED@h/db\"",
+    ] {
+        let masked = mask_rc_line(line);
+        assert!(!masked.contains("LEAKED"), "{line:?} -> {masked:?}");
+        assert_eq!(mask_rc_line(&masked), masked, "idempotent for {line:?}");
+    }
+    assert_eq!(
+        mask_rc_line("export DB=\"postgres://u:pa ss@host/db\" EDITOR=vim"),
+        "export DB=<redacted> EDITOR=vim"
+    );
+    // No space in the authority: only the password goes, as before.
+    assert_eq!(
+        mask_rc_line("export DB=\"postgres://u:pw@host/my db\""),
+        "export DB=\"postgres://u:<redacted>@host/my db\""
+    );
+}
+
+#[test]
+fn a_quoted_variable_name_is_judged_without_its_quotes() {
+    for (line, expected) in [
+        ("export 'PASSWORD'=LEAKED", "export 'PASSWORD'=<redacted>"),
+        ("export \"API_KEY\"=LEAKED", "export \"API_KEY\"=<redacted>"),
+        ("'DB_TOKEN'=\"LEAKED x\"", "'DB_TOKEN'=<redacted>"),
+    ] {
+        assert_eq!(mask_rc_line(line), expected, "for {line:?}");
+        assert_eq!(mask_rc_line(expected), expected, "idempotent for {line:?}");
+    }
+    for line in ["export 'EDITOR'=vim", "[ \"$x\"=\"y\" ]", "export ''=x", "export 'A\"=x"] {
+        assert_eq!(mask_rc_line(line), line, "line was altered");
+    }
+}
+
+#[test]
+fn closing_parentheses_after_a_masked_value_are_kept() {
+    for (line, expected) in [
+        ("(export A=1; export API_KEY=abc)", "(export A=1; export API_KEY=<redacted>)"),
+        ("( API_KEY=abc )", "( API_KEY=<redacted> )"),
+        ("((export TOKEN=abc))", "((export TOKEN=<redacted>))"),
+        ("(export TOKEN=\"a b\")", "(export TOKEN=<redacted>)"),
+        ("(export API_KEY=$(cat key))", "(export API_KEY=<redacted>)"),
+    ] {
+        assert_eq!(mask_rc_line(line), expected, "for {line:?}");
+        assert_eq!(mask_rc_line(expected), expected, "idempotent for {line:?}");
+    }
+    // A `)` inside the value, or one the value opened, stays masked with it.
+    for (line, expected) in [
+        ("export API_KEY=a)LEAKED", "export API_KEY=<redacted>"),
+        ("export API_KEY=(LEAKED)", "export API_KEY=<redacted>"),
+        ("export API_KEY='LEAKED)'", "export API_KEY=<redacted>"),
+    ] {
+        assert_eq!(mask_rc_line(line), expected, "for {line:?}");
+    }
+}
+
+#[test]
+fn credentials_handed_to_a_command_lose_only_the_secret() {
+    for (line, expected) in [
+        (
+            "alias up='curl -u me:LEAKED https://x/api; source ~/.x'",
+            "alias up='curl -u me:<redacted> https://x/api; source ~/.x'",
+        ),
+        ("curl --user me:LEAKED url", "curl --user me:<redacted> url"),
+        ("curl -u \"me:LEAKED pw\" url", "curl -u \"me:<redacted>\" url"),
+        (
+            "alias gh='curl -H \"Authorization: Bearer LEAKED\" https://api'",
+            "alias gh='curl -H \"Authorization: Bearer <redacted>\" https://api'",
+        ),
+        (
+            "export H=\"Authorization: token LEAKED\"",
+            "export H=\"Authorization: token <redacted>\"",
+        ),
+        (
+            "alias x='curl -H \"X-Api-Key: LEAKED\" url'",
+            "alias x='curl -H \"X-Api-Key: <redacted>\" url'",
+        ),
+        ("f() { curl -H 'authorization: LEAKED' u; }", "f() { curl -H 'authorization: <redacted>' u; }"),
+        (
+            "alias db='mysqldump --password LEAKED db'",
+            "alias db='mysqldump --password <redacted> db'",
+        ),
+        ("alias db='tool --password=LEAKED db'", "alias db='tool --password=<redacted> db'"),
+        ("gh auth login --with-token \"LEAKED x\"", "gh auth login --with-token \"<redacted>\""),
+    ] {
+        assert_eq!(mask_rc_line(line), expected, "for {line:?}");
+        assert_eq!(mask_rc_line(expected), expected, "idempotent for {line:?}");
+    }
+    for line in [
+        "alias s='sort -u file'",
+        "alias d='docker run --user 1000 img'",
+        "alias t='tool --token-file'",
+        "alias t='tool --password --other'",
+        "export URL=https://example.com",
+        "echo Authorization:",
+        "alias c='curl -H \"Accept: text/plain\" url'",
+    ] {
+        assert_eq!(mask_rc_line(line), line, "line was altered");
+    }
+}
+
+#[test]
+fn credential_forms_are_masked_in_the_printed_dump() {
+    let sb = Sandbox::new();
+    write(
+        sb.h(".bashrc"),
+        "export DB=\"postgres://u:pa LEAKED1@h/db\"\n\
+         export 'PASSWORD'=LEAKED2\n\
+         (export A=1; export API_KEY=LEAKED3)\n\
+         alias up='curl -u me:LEAKED4 -H \"Authorization: Bearer LEAKED5\" u; source ~/.x'\n",
+    );
+    let run = sb.run(["--dry-run", "--section", "env"]);
+    run.assert_code(0);
+    assert!(!run.stdout.contains("LEAKED"), "{}", run.all());
+    assert!(run.stdout.contains("(export A=1; export API_KEY=<redacted>)"), "{}", run.all());
+    assert!(run.stdout.contains("Authorization: Bearer <redacted>"), "{}", run.all());
+}
