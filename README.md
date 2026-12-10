@@ -17,6 +17,15 @@ Rewrite of the original `cleaner.sh`, which is kept in the
 cargo install tamdae-system-cleaner
 ```
 
+Or, to download the prebuilt static x86_64 binary instead of compiling
+(needs [cargo-binstall](https://github.com/cargo-bins/cargo-binstall)):
+
+```bash
+cargo binstall tamdae-system-cleaner
+```
+
+Other architectures fall back to building from source.
+
 Or from source:
 
 ```bash

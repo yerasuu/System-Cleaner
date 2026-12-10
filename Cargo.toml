@@ -11,6 +11,20 @@ keywords = ["cleanup", "linux", "disk", "cache", "cli"]
 categories = ["command-line-utilities", "filesystem"]
 exclude = [".github", "cleaner.sh", ".claude"]
 
+# cargo-binstall: fetch the prebuilt binary attached by release.yml. Only
+# x86_64 Linux is published (a static musl build, so it runs on glibc
+# targets too); every other target gets a URL that 404s and binstall
+# falls back to building from source.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/system-cleaner-{ target }"
+pkg-fmt = "bin"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/system-cleaner-x86_64-linux"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/system-cleaner-x86_64-linux"
+
 [lib]
 name = "system_cleaner"
 path = "src/lib.rs"
