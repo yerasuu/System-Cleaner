@@ -297,8 +297,15 @@ impl Sandbox {
             name = quote(name),
             log = quote(self.log.to_str().unwrap()),
         );
-        let path = write(self.bin.join(name), script);
-        chmod(&path, 0o755);
+        // Written by a child process, never through a file handle of ours:
+        // tests run in parallel threads, and a fork by any of them while we
+        // held the script open for writing hands that fd to the child, which
+        // makes exec of the script fail with ETXTBSY until it closes.
+        let staged = write(self.root.join(format!(".staged-{name}")), script);
+        let path = self.bin.join(name);
+        let status = Command::new("install").arg("-m").arg("755").arg(&staged).arg(&path).status().unwrap();
+        assert!(status.success(), "install failed for {}", path.display());
+        std::fs::remove_file(&staged).unwrap();
         path
     }
 
