@@ -20,8 +20,9 @@ pub fn run(ctx: &Ctx) {
     // packages no longer installed. paccache ships in pacman-contrib, which
     // is not pulled in by a base install.
     if command_exists("paccache") {
-        ctx.run_cmd("sudo", &["paccache", "-r"]);
-        ctx.run_cmd("sudo", &["paccache", "-ruk0"]);
+        let cache = [std::path::PathBuf::from("/var/cache/pacman/pkg")];
+        ctx.run_cmd_on("sudo", &["paccache", "-r"], &cache);
+        ctx.run_cmd_on("sudo", &["paccache", "-ruk0"], &cache);
     } else {
         println!("paccache not installed (pacman-contrib) — skipping cache trim.");
     }

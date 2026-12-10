@@ -8,8 +8,9 @@ pub fn run(ctx: &Ctx) {
     // are matched directly below instead, so the project a run cleans no
     // longer depends on where it was started.
     if command_exists("ghcup") {
-        ctx.run_cmd("ghcup", &["gc", "-h"]);
-        ctx.run_cmd("ghcup", &["gc", "-c"]);
+        let ghcup = ctx.tool_paths(&[".ghcup"], &[("GHCUP_INSTALL_BASE_PREFIX", ".ghcup")]);
+        ctx.run_cmd_on("ghcup", &["gc", "-h"], &ghcup);
+        ctx.run_cmd_on("ghcup", &["gc", "-c"], &ghcup);
     }
 
     find_dirs(&ctx.scan_root, &[], |_, name| name == "dist-newstyle").iter().for_each(|d| ctx.remove_dir(d));

@@ -10,7 +10,8 @@ pub fn run(ctx: &Ctx) {
     // No -y on purpose: flatpak lists the runtimes it is about to drop and
     // asks, the same last check pacman's removal prompt gives.
     if command_exists("flatpak") {
-        ctx.run_cmd("flatpak", &["uninstall", "--unused"]);
+        let installs = ctx.tool_paths(&["/var/lib/flatpak", ".local/share/flatpak"], &[("XDG_DATA_HOME", "flatpak")]);
+        ctx.run_cmd_on("flatpak", &["uninstall", "--unused"], &installs);
     } else {
         println!("flatpak not installed — skipping unused runtime removal.");
     }

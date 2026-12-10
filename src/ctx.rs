@@ -172,6 +172,52 @@ impl Ctx {
         }
     }
 
+    /// `run_cmd` for a command that deletes inside `targets` — a tool
+    /// clearing its own cache (`npm cache clean`, `go clean -modcache`,
+    /// `docker system prune`). The tool decides for itself what to remove
+    /// there, so `--exclude` cannot be applied path by path: when any target
+    /// is protected (at, below or above an exclude, by the same rule as
+    /// `remove_dir`) the whole command is skipped with a `[SKIP]` line and
+    /// counted as protected. Dry run or not, so the preview says so too.
+    pub fn run_cmd_on(&self, program: &str, args: &[&str], targets: &[PathBuf]) {
+        if let Some(covered) = targets.iter().find(|target| self.is_protected(target)) {
+            println!(
+                "[SKIP] --exclude covers '{}' — {program} {}",
+                covered.display(),
+                args.join(" ")
+            );
+            self.protected.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        self.run_cmd(program, args);
+    }
+
+    /// The places a tool keeps the data its own clean command deletes, for
+    /// `run_cmd_on`. `defaults` are relative to `$HOME` unless absolute;
+    /// `env` pairs a variable that relocates the data with the subpath
+    /// below it (`("XDG_CACHE_HOME", "pip")`, `("GOMODCACHE", "")`). A
+    /// variable may hold a list (`GOPATH`, `GEM_PATH` split on `:`,
+    /// `CONDA_PKGS_DIRS` on `,`); every absolute entry counts. Default and
+    /// relocated paths are both listed: a target too many only makes the
+    /// command skip more often, a target too few would let it run over an
+    /// excluded cache.
+    pub fn tool_paths(&self, defaults: &[&str], env: &[(&str, &str)]) -> Vec<PathBuf> {
+        let mut paths: Vec<PathBuf> = defaults.iter().map(|rel| self.home.join(rel)).collect();
+        for (var, sub) in env {
+            let Some(value) = std::env::var_os(var) else {
+                continue;
+            };
+            let value = value.to_string_lossy().into_owned();
+            for entry in value.split([':', ',']) {
+                let base = Path::new(entry);
+                if base.is_absolute() {
+                    paths.push(if sub.is_empty() { base.to_path_buf() } else { base.join(sub) });
+                }
+            }
+        }
+        paths
+    }
+
     /// Run `program` once per chunk of `paths`, each chunk preceded by
     /// `fixed` (e.g. `["rm", "-f"]` for a sudo call). A single invocation
     /// with thousands of paths would hit ARG_MAX and fail entirely.

@@ -29,13 +29,21 @@ pub fn run(ctx: &Ctx) {
     .for_each(|d| ctx.remove_dir(d));
 
     if command_exists("pip") {
-        ctx.run_cmd("pip", &["cache", "purge"]);
+        let cache = ctx.tool_paths(&[".cache/pip"], &[("XDG_CACHE_HOME", "pip"), ("PIP_CACHE_DIR", "")]);
+        ctx.run_cmd_on("pip", &["cache", "purge"], &cache);
     }
     if command_exists("conda") {
-        ctx.run_cmd("conda", &["clean", "--all", "-y"]);
+        // Package caches of the usual installs; a conda living elsewhere is
+        // only covered through CONDA_PKGS_DIRS / CONDA_PREFIX.
+        let pkgs = ctx.tool_paths(
+            &[".conda/pkgs", "miniconda3/pkgs", "anaconda3/pkgs", "miniforge3/pkgs", "mambaforge/pkgs"],
+            &[("CONDA_PKGS_DIRS", ""), ("CONDA_PREFIX", "pkgs")],
+        );
+        ctx.run_cmd_on("conda", &["clean", "--all", "-y"], &pkgs);
     }
     if command_exists("uv") {
-        ctx.run_cmd("uv", &["cache", "clean"]);
+        let cache = ctx.tool_paths(&[".cache/uv"], &[("XDG_CACHE_HOME", "uv"), ("UV_CACHE_DIR", "")]);
+        ctx.run_cmd_on("uv", &["cache", "clean"], &cache);
     }
 
     // Pixi — global rattler cache (conda pkgs, pypi wheels, repodata, etc.)
@@ -43,7 +51,11 @@ pub fn run(ctx: &Ctx) {
     // own command (handles all subdirs) plus a direct rm as a fallback for
     // leftovers if pixi itself is missing but the cache dir still exists.
     if command_exists("pixi") {
-        ctx.run_cmd("pixi", &["clean", "cache", "--yes"]);
+        let cache = ctx.tool_paths(
+            &[".cache/rattler"],
+            &[("XDG_CACHE_HOME", "rattler"), ("RATTLER_CACHE_DIR", ""), ("PIXI_CACHE_DIR", "")],
+        );
+        ctx.run_cmd_on("pixi", &["clean", "cache", "--yes"], &cache);
     }
     ctx.remove_dir(&ctx.home.join(".cache/rattler"));
 

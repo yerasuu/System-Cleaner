@@ -4,7 +4,9 @@ use std::path::Path;
 
 pub fn run(ctx: &Ctx) {
     if command_exists("gem") {
-        ctx.run_cmd("gem", &["cleanup"]);
+        // Old versions are removed from every gem dir the user can write to.
+        let gems = ctx.tool_paths(&[".gem", ".local/share/gem"], &[("GEM_HOME", ""), ("GEM_PATH", "")]);
+        ctx.run_cmd_on("gem", &["cleanup"], &gems);
     }
     // ~/.bundle/config carries credentials for private gem sources; only a
     // .bundle next to a Gemfile is project-local state worth dropping.

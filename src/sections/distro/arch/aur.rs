@@ -7,9 +7,11 @@ pub fn run(ctx: &Ctx) {
     // cache?" and wipes every cached package — undoing the keep-3 policy the
     // pkg section just applied with paccache.
     if command_exists("yay") {
-        ctx.run_cmd("yay", &["-Sc", "--aur", "--noconfirm"]);
+        let cache = ctx.tool_paths(&[".cache/yay"], &[("XDG_CACHE_HOME", "yay")]);
+        ctx.run_cmd_on("yay", &["-Sc", "--aur", "--noconfirm"], &cache);
     } else if command_exists("paru") {
-        ctx.run_cmd("paru", &["-Sc", "--aur", "--noconfirm"]);
+        let cache = ctx.tool_paths(&[".cache/paru"], &[("XDG_CACHE_HOME", "paru")]);
+        ctx.run_cmd_on("paru", &["-Sc", "--aur", "--noconfirm"], &cache);
     } else {
         println!("No AUR helper (yay/paru) found.");
     }

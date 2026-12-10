@@ -3,7 +3,8 @@ use crate::ctx::{command_exists, Ctx};
 pub fn run(ctx: &Ctx) {
     // `deno clean` empties DENO_DIR (the module/npm cache) itself.
     if command_exists("deno") {
-        ctx.run_cmd("deno", &["clean"]);
+        let dir = ctx.tool_paths(&[".cache/deno"], &[("XDG_CACHE_HOME", "deno"), ("DENO_DIR", "")]);
+        ctx.run_cmd_on("deno", &["clean"], &dir);
     }
     // Only the regenerable parts by hand. ~/.deno is NOT a cache: the
     // official installer puts the deno binary in ~/.deno/bin and every

@@ -311,7 +311,6 @@ fn exclude_with_odd_bytes_in_its_name_still_protects() {
 }
 
 #[test]
-#[ignore = "BUG: --exclude is not applied to external cleaners (npm/go/docker/... still run against an excluded cache)"]
 fn excluded_cache_is_not_handed_to_the_tool_that_owns_it() {
     let sb = Sandbox::new();
     sb.tools(&["npm", "go"]);
@@ -334,6 +333,104 @@ fn excluded_cache_is_not_handed_to_the_tool_that_owns_it() {
         "tools were run over excluded caches: {:?}",
         sb.calls()
     );
+}
+
+#[test]
+fn an_exclude_below_or_above_a_tool_cache_skips_the_tool_and_says_so() {
+    let sb = Sandbox::new();
+    sb.tools(&["npm", "go", "pip", "uv", "podman", "docker"]);
+    sb.files(&[
+        ".npm/_cacache/index/keep",
+        "go/pkg/mod/cache/keep",
+        ".cache/pip/http/x",
+        ".local/share/containers/storage/keep",
+    ]);
+    // Below the npm cache, below the module cache, and above the pip and
+    // uv caches (~/.cache holds both); podman's storage exactly.
+    let excludes = [
+        sb.h(".npm/_cacache/index"),
+        sb.h("go/pkg/mod/cache"),
+        sb.h(".cache"),
+        sb.h(".local/share/containers"),
+    ];
+    let mut args = argv!["--yes"];
+    for section in ["node", "go", "python", "containers"] {
+        args.extend(argv!["--section", section]);
+    }
+    for exclude in &excludes {
+        args.extend(argv!["--exclude", exclude]);
+    }
+    let run = sb.run(&args);
+    run.assert_code(0);
+    // go's build cache lives under the excluded ~/.cache as well, so every
+    // go command is skipped; docker's storage is not excluded and it runs.
+    assert_eq!(sb.calls(), ["docker system prune -af", "docker builder prune -af"], "{}", run.all());
+    for skipped in [
+        "npm cache clean --force",
+        "go clean -cache",
+        "go clean -modcache",
+        "go clean -testcache",
+        "pip cache purge",
+        "uv cache clean",
+        "podman system prune -af",
+        "podman builder prune -af",
+    ] {
+        assert!(
+            run.stdout.contains(&format!("— {skipped}\n")) && run.stdout.contains("[SKIP] --exclude covers"),
+            "no [SKIP] for {skipped}:\n{}",
+            run.all()
+        );
+    }
+}
+
+#[test]
+fn a_skipped_tool_is_announced_in_the_dry_run_and_never_as_dry() {
+    let sb = Sandbox::new();
+    sb.tool("npm");
+    sb.files(&[".npm/_cacache/c"]);
+    let npm = sb.h(".npm");
+    let run = sb.run(argv!["--dry-run", "--section", "node", "--exclude", npm]);
+    run.assert_code(0);
+    assert!(!run.stdout.contains("[DRY] npm"), "{}", run.all());
+    assert!(
+        run.stdout.contains(&format!("[SKIP] --exclude covers '{}' — npm cache clean --force", sb.h(".npm/_cacache").display())),
+        "{}",
+        run.all()
+    );
+    assert!(sb.calls().is_empty());
+}
+
+#[test]
+fn an_unrelated_exclude_does_not_stop_a_tool_from_cleaning_its_cache() {
+    let sb = Sandbox::new();
+    sb.tools(&["npm", "go"]);
+    sb.files(&["proj/keep", ".npm/_logs/l"]);
+    let (proj, logs) = (sb.h("proj"), sb.h(".npm/_logs"));
+    let run = sb.run(argv![
+        "--yes", "--section", "node", "--section", "go", "--exclude", proj, "--exclude", logs
+    ]);
+    run.assert_code(0);
+    assert_eq!(
+        sb.calls(),
+        ["npm cache clean --force", "go clean -cache", "go clean -modcache", "go clean -testcache"]
+    );
+    assert!(present(sb.h(".npm/_logs/l")));
+}
+
+#[test]
+fn run_cmd_on_counts_a_skipped_command_as_protected_and_runs_the_rest() {
+    let sb = Sandbox::new();
+    let recorder = sb.tool("recorder");
+    let recorder = recorder.to_str().unwrap();
+    let mut c = ctx(&sb.home, false);
+    c.excludes = vec![sb.h("cache/keep")];
+    c.run_cmd_on(recorder, &["one"], &[sb.h("cache")]);
+    c.run_cmd_on(recorder, &["two"], &[sb.h("other"), sb.h("cache/keep/deeper")]);
+    c.run_cmd_on(recorder, &["three"], &[sb.h("other")]);
+    c.run_cmd_on(recorder, &["four"], &[]);
+    assert_eq!(sb.calls(), ["recorder three", "recorder four"]);
+    assert_eq!(count(&c.protected), 2);
+    assert_eq!(count(&c.failures), 0);
 }
 
 #[test]

@@ -10,12 +10,22 @@ pub fn run(ctx: &Ctx) {
         prune.push("--volumes");
     }
 
+    // Rootful and rootless storage both: which one the CLI talks to depends
+    // on the context it is configured for.
     if command_exists("docker") {
-        ctx.run_cmd("docker", &prune);
-        ctx.run_cmd("docker", &["builder", "prune", "-af"]);
+        let storage = ctx.tool_paths(
+            &["/var/lib/docker", ".local/share/docker"],
+            &[("XDG_DATA_HOME", "docker")],
+        );
+        ctx.run_cmd_on("docker", &prune, &storage);
+        ctx.run_cmd_on("docker", &["builder", "prune", "-af"], &storage);
     }
     if command_exists("podman") {
-        ctx.run_cmd("podman", &prune);
-        ctx.run_cmd("podman", &["builder", "prune", "-af"]);
+        let storage = ctx.tool_paths(
+            &["/var/lib/containers", ".local/share/containers"],
+            &[("XDG_DATA_HOME", "containers")],
+        );
+        ctx.run_cmd_on("podman", &prune, &storage);
+        ctx.run_cmd_on("podman", &["builder", "prune", "-af"], &storage);
     }
 }

@@ -8,7 +8,8 @@ pub fn run(ctx: &Ctx) {
     // one goes, since a generation pins its whole closure and is what keeps
     // the store from ever shrinking.
     if command_exists("nix-collect-garbage") {
-        ctx.run_cmd("nix-collect-garbage", &["--delete-older-than", "14d"]);
+        let store = ctx.tool_paths(&["/nix", ".local/state/nix"], &[("XDG_STATE_HOME", "nix")]);
+        ctx.run_cmd_on("nix-collect-garbage", &["--delete-older-than", "14d"], &store);
     } else {
         println!("nix not installed — skipping store garbage collection.");
     }

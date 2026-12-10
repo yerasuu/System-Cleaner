@@ -60,7 +60,7 @@ the run continues.
 | `--prune-volumes` | Also pass `--volumes` to `docker`/`podman system prune` |
 | `--clean-maven-repo` | Also wipe `~/.m2/repository` |
 | `--root <PATH>` | Widen the recursive artifact search beyond `$HOME` |
-| `--exclude <PATH>` | Never remove anything at or below this path (repeatable) |
+| `--exclude <PATH>` | Never remove anything at or below this path (repeatable); a tool's own clean command (`npm cache clean`, `go clean`, `docker system prune`, ...) is skipped with a `[SKIP]` line when it would work inside an excluded path |
 | `--section <ID>` | Run only these sections (repeatable) |
 | `--list-sections` | Print section ids and exit |
 
@@ -260,9 +260,20 @@ skipped, everything else still runs.
   removed, and neither is any directory that contains one — an `rm -rf` on
   the parent would take the protected tree with it. It covers the batched
   `sudo rm` calls too (pacman's partial downloads, Alpine's rotated logs).
-  The count of paths it saved is reported at the end. What it cannot cover
-  is a tool clearing its own cache: `npm cache clean`, `docker system prune`
-  and `journalctl --vacuum` decide for themselves what to delete.
+  The count of paths it saved is reported at the end. A tool clearing its
+  own cache decides for itself what to delete, so it cannot be filtered
+  path by path: instead, when an exclude sits at, below or above any of the
+  places that tool keeps its data, the command is not run at all and a
+  `[SKIP] --exclude covers '<path>' — <command>` line says so (in a dry run
+  too). Every place a tool is known to use counts, default and relocated
+  (`GOCACHE`, `GOMODCACHE`/`GOPATH`, `PIP_CACHE_DIR`, `UV_CACHE_DIR`,
+  `npm_config_cache`, `CARGO_HOME`, `XDG_*_HOME`, ...), so excluding `~/go`
+  stops `go clean -cache` as well as `-modcache`. Covered: npm, yarn, pnpm,
+  go, pip, conda, uv, pixi, gem, deno, ghcup, `cargo cache`, yay/paru,
+  docker and podman (rootful and rootless storage), flatpak, nix, journald
+  and the distro package caches (`/var/cache/{pacman/pkg,apt,dnf,zypp,apk}`).
+  Commands with no path of their own — package autoremove, `systemctl
+  reset-failed` — are unaffected.
 - **Toolchains are not caches.** `~/.deno` holds the deno binary and every
   `deno install` script, `vendor/` next to a Gemfile holds checked-in Rails
   source: only their rebuildable parts (`~/.deno/gen`, `vendor/bundle`) go.

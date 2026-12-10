@@ -50,19 +50,25 @@ pub fn run(ctx: &Ctx) {
     .for_each(|d| ctx.remove_dir(d));
 
     if command_exists("npm") {
-        ctx.run_cmd("npm", &["cache", "clean", "--force"]);
+        let cache = ctx.tool_paths(&[".npm/_cacache"], &[("npm_config_cache", ""), ("NPM_CONFIG_CACHE", "")]);
+        ctx.run_cmd_on("npm", &["cache", "clean", "--force"], &cache);
     }
     ctx.remove_dir(&ctx.home.join(".npm/_cacache"));
     ctx.remove_dir(&ctx.home.join(".npm/_logs"));
 
     if command_exists("yarn") {
-        ctx.run_cmd("yarn", &["cache", "clean"]);
+        let cache = ctx.tool_paths(
+            &[".cache/yarn", ".yarn/berry/cache"],
+            &[("XDG_CACHE_HOME", "yarn"), ("YARN_CACHE_FOLDER", "")],
+        );
+        ctx.run_cmd_on("yarn", &["cache", "clean"], &cache);
     }
     ctx.remove_dir(&ctx.home.join(".cache/yarn"));
     ctx.remove_dir(&ctx.home.join(".yarn/cache"));
 
     if command_exists("pnpm") {
-        ctx.run_cmd("pnpm", &["store", "prune"]);
+        let store = ctx.tool_paths(&[".local/share/pnpm/store"], &[("XDG_DATA_HOME", "pnpm/store")]);
+        ctx.run_cmd_on("pnpm", &["store", "prune"], &store);
     }
     ctx.remove_dir(&ctx.home.join(".local/share/pnpm/store"));
 

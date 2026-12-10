@@ -12,7 +12,11 @@ pub fn run(ctx: &Ctx) {
     // `cargo cache` comes from the cargo-cache crate — gating on `cargo`
     // alone meant a guaranteed warning on every machine without it.
     if command_exists("cargo-cache") {
-        ctx.run_cmd("cargo", &["cache", "-a"]);
+        let caches = ctx.tool_paths(
+            &[".cargo/registry", ".cargo/git"],
+            &[("CARGO_HOME", "registry"), ("CARGO_HOME", "git")],
+        );
+        ctx.run_cmd_on("cargo", &["cache", "-a"], &caches);
     }
 }
 
