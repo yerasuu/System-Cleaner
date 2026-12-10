@@ -172,7 +172,16 @@ fn main() {
     }
 
     let home = match std::env::var("HOME") {
-        Ok(h) => PathBuf::from(&h).canonicalize().unwrap_or_else(|_| PathBuf::from(h)),
+        // No fallback to the raw value: an empty or unresolvable $HOME is a
+        // relative path, and every fixed path joined onto it (`.cache/...`)
+        // would then be removed from whatever directory the run started in.
+        Ok(h) => match PathBuf::from(&h).canonicalize() {
+            Ok(canonical) if canonical.is_dir() => canonical,
+            _ => {
+                eprintln!("$HOME '{h}' is not a directory.");
+                std::process::exit(1);
+            }
+        },
         Err(_) => {
             eprintln!("$HOME is not set.");
             std::process::exit(1);
