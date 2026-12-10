@@ -3,6 +3,14 @@ name = "system-cleaner"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
+description = "Recursive Linux system cleanup: package caches, build artifacts, editor caches, containers and logs, with a dry-run mode"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/yerasuu/System-Cleaner"
+homepage = "https://github.com/yerasuu/System-Cleaner"
+readme = "README.md"
+keywords = ["cleanup", "linux", "disk", "cache", "cli"]
+categories = ["command-line-utilities", "filesystem"]
+exclude = [".github", "cleaner.sh", ".claude"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }

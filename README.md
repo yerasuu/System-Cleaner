@@ -5,9 +5,16 @@ manager caches, language toolchain build artifacts, editor caches, container
 images and system logs — in one pass, with a dry-run mode that shows exactly
 what would happen before anything is deleted.
 
-Rewrite of the original `cleaner.sh`, which is kept in the repo for reference.
+Rewrite of the original `cleaner.sh`, which is kept in the
+[GitHub repository](https://github.com/yerasuu/System-Cleaner) for reference.
 
 ## Install
+
+```bash
+cargo install system-cleaner
+```
+
+Or from source:
 
 ```bash
 cargo build --release
