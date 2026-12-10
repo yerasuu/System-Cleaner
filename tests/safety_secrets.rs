@@ -244,7 +244,6 @@ fn pathological_lines_are_masked_in_bounded_time_without_panicking() {
 }
 
 #[test]
-#[ignore = "BUG: mask_secret ends a value at an escaped quote or escaped space and prints the rest of the secret"]
 fn shell_escapes_inside_a_secret_do_not_cut_the_redaction_short() {
     for line in [
         r#"export API_KEY="abc\"LEAKED tail""#,
@@ -259,7 +258,6 @@ fn shell_escapes_inside_a_secret_do_not_cut_the_redaction_short() {
 }
 
 #[test]
-#[ignore = "BUG: credentials embedded in a URL (scheme://user:pass@host) are printed, the name gives no hint"]
 fn credentials_inside_urls_are_redacted() {
     for line in [
         "export DATABASE_URL=postgres://admin:LEAKED@db.internal/prod",
@@ -268,5 +266,102 @@ fn credentials_inside_urls_are_redacted() {
     ] {
         let masked = mask_rc_line(line);
         assert!(!masked.contains("LEAKED"), "{line:?} -> {masked:?}");
+    }
+}
+
+#[test]
+fn no_part_of_a_secret_survives_quoting_substitution_or_a_second_statement() {
+    for line in [
+        "set -gx PATH /opt/bin; set -gx API_KEY LEAKED",
+        "test -n x; and set -gx API_KEY LEAKED",
+        "if true; set -gx MY_TOKEN LEAKED; end",
+        "export PATH=/x; export API_KEY=LEAKED",
+        "export A=1 && export TOKEN=\"x LEAKED\"",
+        "export A=1 || API_KEY=LEAKED",
+        "export API_KEY=$(pass show api LEAKED)",
+        "export API_KEY=\"$(echo \"a LEAKED\")\"",
+        "export API_KEY=`cat key LEAKED`",
+        "export API_KEY=${KEY:-LEAKED}",
+        "export API_KEY=$'a\\' LEAKED'",
+        "export API_KEY='a'\"b\"\\ LEAKED",
+        "export FOO=a,API_KEY=LEAKED",
+        "export API_KEY=\"unterminated \\\" LEAKED",
+        "export API_KEY=abc\\",
+        "set -gx API_KEY 'a; LEAKED'",
+        r"set -gx API_KEY a\;LEAKED",
+    ] {
+        let masked = mask_rc_line(line);
+        assert!(!masked.contains("LEAKED") && !masked.ends_with("abc\\"), "{line:?} -> {masked:?}");
+        assert_eq!(mask_rc_line(&masked), masked, "masking must be idempotent for {line:?}");
+    }
+}
+
+#[test]
+fn statements_around_a_secret_stay_readable() {
+    for (line, expected) in [
+        (
+            "set -gx PATH /opt/bin; set -gx API_KEY v",
+            "set -gx PATH /opt/bin; set -gx API_KEY <redacted>",
+        ),
+        (
+            "export TOKEN=\"a\\\"b c\" && echo done",
+            "export TOKEN=<redacted> && echo done",
+        ),
+        ("export API_KEY=a\\ b EDITOR=vim", "export API_KEY=<redacted> EDITOR=vim"),
+        ("export API_KEY='a'b'c' X=1", "export API_KEY=<redacted> X=1"),
+    ] {
+        assert_eq!(mask_rc_line(line), expected, "for {line:?}");
+    }
+}
+
+#[test]
+fn url_credentials_lose_the_password_and_keep_the_rest() {
+    for (line, expected) in [
+        (
+            "export DATABASE_URL=postgres://admin:s3cret@db.internal/prod",
+            "export DATABASE_URL=postgres://admin:<redacted>@db.internal/prod",
+        ),
+        (
+            "export REPO=https://ghp_abc@github.com/o/r.git",
+            "export REPO=https://<redacted>@github.com/o/r.git",
+        ),
+        (
+            "alias db='psql postgres://u:pw@h/db'",
+            "alias db='psql postgres://u:<redacted>@h/db'",
+        ),
+        ("set -gx DB mysql://u:pw@h", "set -gx DB mysql://u:<redacted>@h"),
+        // A password holding @, / or an escaped space is covered whole.
+        ("export U=http://u:LE/AK@ED@h/x", "export U=http://u:<redacted>@h/x"),
+        ("export U=http://u:LEA\\ KED@h", "export U=http://u:<redacted>@h"),
+    ] {
+        assert_eq!(mask_rc_line(line), expected, "for {line:?}");
+        assert_eq!(mask_rc_line(expected), expected, "idempotent for {line:?}");
+    }
+    for line in [
+        "export URL=https://example.com/pkg@1.0",
+        "git clone https://github.com/o/r",
+        "export PATH=$PATH:/usr/local/bin",
+        "source <(curl -s https://example.com/x)",
+    ] {
+        assert_eq!(mask_rc_line(line), line, "a URL without credentials was altered");
+    }
+}
+
+#[test]
+fn deep_or_unclosed_constructs_are_masked_in_bounded_time() {
+    let nested = format!("export API_KEY={}LEAKED", "$(".repeat(100_000));
+    assert_eq!(mask_rc_line(&nested), "export API_KEY=<redacted>");
+    let closed = format!("export API_KEY={}x{} LEAKED", "\"$(".repeat(20), ")\"".repeat(20));
+    assert!(!mask_rc_line(&closed).contains("LEAKED"));
+    for line in [
+        "\\".repeat(1 << 20),
+        "\"\\\"".repeat(100_000),
+        "$'".repeat(100_000),
+        "`;".repeat(100_000),
+        "a://".repeat(100_000),
+        "x://u:p@".repeat(50_000),
+        format!("A={}", "${".repeat(100_000)),
+    ] {
+        let _ = mask_rc_line(&line);
     }
 }

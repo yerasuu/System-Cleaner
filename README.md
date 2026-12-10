@@ -190,6 +190,13 @@ skipped, everything else still runs.
   and any value shaped like one (`sk-…`, `ghp_…`, `AKIA…`, or a long opaque
   string). Every assignment on a line is checked, including ones nested in a
   quoted value, and fish's `set -gx NAME value` form as well as `NAME=value`.
+  A value is read as the shell reads it — escapes (`\"`, `\ `), adjacent
+  quoted parts (`'a'b`), `$'...'`, `$(...)` and backticks — and a line is
+  split into statements first, so `set -gx PATH x; set -gx API_KEY v` masks
+  the second one; when a quote or substitution never closes, the rest of the
+  line is masked. Credentials in a URL (`scheme://user:pass@host`) lose the
+  password — or the whole userinfo when it is a bare token — whatever the
+  variable is called.
   `PATH` edits and `source` lines stay readable. The files read are
   `.bashrc`, `.bash_profile`, `.bash_aliases`, `.zshrc`, `.zshenv`,
   `.zprofile`, `.profile`, `config.fish` and `~/.config/fish/conf.d/*.fish`.
