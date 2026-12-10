@@ -80,7 +80,7 @@ Exit status: `0` on a clean run, `1` when a step failed (every failure is a
 | `rust` | `target/` dirs, `~/.cargo` registry cache |
 | `go` | Go build and module cache (`go clean`, `~/.cache/go-build`) |
 | `node` | `node_modules`, npm/yarn/pnpm/bun caches, `.tsbuildinfo` |
-| `python` | `__pycache__`, `.pyc`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.egg-info`, pip/conda/uv/pixi caches |
+| `python` | `__pycache__`, a loose `.pyc`/`.pyo` beside its `.py`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.egg-info`, pip/conda/uv/pixi caches |
 | `java` | Gradle, Maven, `target` dirs |
 | `haskell` | `dist-newstyle`, `.stack-work`, ghcup garbage collection |
 | `zig` | `.zig-cache` (and the pre-0.12 `zig-cache`), `zig-out` |
@@ -237,6 +237,7 @@ skipped, everything else still runs.
   | `node_modules` | `package.json`, `deno.json[c]`, `bun.lockb` or `pnpm-workspace.yaml` |
   | `vendor/bundle` | `Gemfile` two levels up |
   | `*.o`, `*.ko` | a build marker next to it, or a `build/` dir above it |
+  | `*.pyc`, `*.pyo` (outside `__pycache__`) | the same-named `.py` next to it; `*.pyd` is never removed |
 
   `node_modules` needs more than a manifest, because installed software
   vendors its own dependencies complete with one. Two extra rules apply: a
@@ -250,6 +251,11 @@ skipped, everything else still runs.
   Object files need the same treatment: source trees ship pregenerated ones
   that no build step recreates — the `ring` crate keeps hand-written assembly
   as `.o` under `~/.cargo/registry/src/ring-*/pregenerated`.
+  Bytecode likewise: a sourceless distribution (a Ren'Py game, a frozen
+  Python app in a Wine prefix) ships only `.pyc`/`.pyo` files and nothing
+  can rebuild them, and a `.pyd` is a Windows extension module, not
+  bytecode at all. `__pycache__` always goes, since Python ignores its
+  entries once the source is gone.
 - **Matched subtrees are not descended into.** A matched `node_modules` is
   removed whole; nested matches are never visited.
 - **Installed-package metadata survives.** An `.egg-info` under

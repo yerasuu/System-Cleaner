@@ -305,6 +305,8 @@ fn awkward_file_names_are_removed_as_themselves() {
     let mut gone = Vec::new();
     for name in names {
         write(sb.h("py").join(OsStr::from_bytes(name)), "");
+        // The source beside it is what makes a loose .pyc regenerable.
+        write(sb.h("py").join(OsStr::from_bytes(&name[..name.len() - 1])), "");
         gone.push(PathBuf::from("home/py").join(OsStr::from_bytes(name)));
     }
     sb.files(&["py/-rf", "py/a b", "py/x.py", "py/*", "py/pyc", "py/x.pyc.txt"]);
@@ -462,7 +464,6 @@ fn libraries_in_an_unmarked_build_directory_are_kept() {
 }
 
 #[test]
-#[ignore = "BUG: .pyc/.pyo/.pyd are deleted with no source beside them (sourceless distributions, Windows extension modules)"]
 fn bytecode_without_a_source_file_is_not_regenerable_and_is_kept() {
     let sb = Sandbox::new();
     sb.files(&[
@@ -471,4 +472,33 @@ fn bytecode_without_a_source_file_is_not_regenerable_and_is_kept() {
         "wine/drive_c/app/_ssl.pyd",
     ]);
     sb.expect_removed(&["python"], &[], &[]).assert_code(0);
+}
+
+#[test]
+fn loose_bytecode_goes_only_beside_its_own_source() {
+    let sb = Sandbox::new();
+    sb.files(&[
+        "py2/mod.py",
+        "py2/mod.pyc",
+        "py2/mod.pyo",
+        // Same stem, other extension or other directory: not its source.
+        "py2/other.pyc",
+        "py2/other.pyw",
+        "py2/sub/lonely.pyc",
+        "py2/lonely.py",
+        // A directory named like the source does not count either.
+        "py2/dirsrc.py/x",
+        "py2/dirsrc.pyc",
+        // Never removed, source or not.
+        "py2/ext.py",
+        "py2/ext.pyd",
+        // __pycache__ goes whole: Python ignores it once the source is gone.
+        "py3/__pycache__/gone.cpython-312.pyc",
+    ]);
+    sb.expect_removed(
+        &["python"],
+        &[],
+        &in_home(&["py2/mod.pyc", "py2/mod.pyo", "py3/__pycache__"]),
+    )
+    .assert_code(0);
 }

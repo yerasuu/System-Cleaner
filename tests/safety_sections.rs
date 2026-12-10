@@ -224,8 +224,11 @@ fn fx_python(sb: &Sandbox) -> Vec<&'static str> {
     sb.files(&[
         "py/mod.py",
         "py/__pycache__/mod.cpython-312.pyc",
+        "py/stray.py",
         "py/stray.pyc",
         "py/stray.pyo",
+        "py/sourceless.pyc",
+        "py/native.pyd",
         "py/.pytest_cache/v",
         "py/.mypy_cache/m",
         "py/.ruff_cache/r",

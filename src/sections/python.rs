@@ -1,5 +1,7 @@
 use crate::ctx::{Ctx, command_exists};
 use crate::walk::{find_dirs, find_files, parent_has_marker, path_contains};
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 /// node_modules holds vendored python fixtures in some packages; whatever is
@@ -7,9 +9,16 @@ use std::path::Path;
 const SKIP: &[&str] = &["node_modules"];
 
 pub fn run(ctx: &Ctx) {
+    // Python never imports a __pycache__ entry whose source is gone (PEP
+    // 3147), so the whole directory is always regenerable.
     find_dirs(&ctx.scan_root, SKIP, |_, name| name == "__pycache__").iter().for_each(|d| ctx.remove_dir(d));
-    find_files(&ctx.scan_root, SKIP, |_, name| {
-        name.ends_with(".pyc") || name.ends_with(".pyo") || name.ends_with(".pyd")
+    // Outside __pycache__ a .pyc/.pyo may be all there is: sourceless
+    // distributions (Ren'Py games, frozen apps in Wine prefixes) ship only
+    // bytecode and nothing rebuilds it. Only a legacy Python 2 cache file
+    // with its .py beside it goes. `.pyd` is not bytecode at all but a
+    // Windows extension module (a DLL), so it is never touched.
+    find_files(&ctx.scan_root, SKIP, |p, name| {
+        (name.ends_with(".pyc") || name.ends_with(".pyo")) && has_source_beside(p)
     })
     .iter()
     .for_each(|f| ctx.remove_file(f));
@@ -99,4 +108,18 @@ fn is_pixi_project_env(ctx: &Ctx, path: &Path) -> bool {
     let pyproject = project.join("pyproject.toml");
     pyproject.is_file()
         && std::fs::read_to_string(&pyproject).is_ok_and(|text| text.contains("[tool.pixi"))
+}
+
+/// True when `foo.pyc`/`foo.pyo` has `foo.py` as a regular file beside it.
+/// Built from the raw name bytes, dropping the final `c`/`o`:
+/// `Path::with_extension` reads a name like `..pyc` differently, and the
+/// lossy string the walker matches on would miss a non-UTF-8 name.
+fn has_source_beside(path: &Path) -> bool {
+    let Some(name) = path.file_name() else {
+        return false;
+    };
+    let Some((_, source)) = name.as_bytes().split_last() else {
+        return false;
+    };
+    path.with_file_name(OsStr::from_bytes(source)).is_file()
 }
