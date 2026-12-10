@@ -45,7 +45,7 @@ jobs:
       - name: Build
         run: |
           sudo apt-get install -y musl-tools
-          cargo build --release --locked --target x86_64-unknown-linux-musl
+          cargo build --release --target x86_64-unknown-linux-musl
 
       - name: Package
         run: |
@@ -83,4 +83,4 @@ jobs:
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish --locked
+        run: cargo publish
