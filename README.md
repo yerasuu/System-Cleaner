@@ -236,7 +236,8 @@ skipped, everything else still runs.
 
   | `node_modules` | `package.json`, `deno.json[c]`, `bun.lockb` or `pnpm-workspace.yaml` |
   | `vendor/bundle` | `Gemfile` two levels up |
-  | `*.o`, `*.ko` | a build marker next to it, or a `build/` dir above it |
+  | `*.o`, `*.ko` | a build marker next to it, or a configured `build/` dir above it |
+  | `*.a`, `*.so` | a configured `build/` dir above it |
   | `*.pyc`, `*.pyo` (outside `__pycache__`) | the same-named `.py` next to it; `*.pyd` is never removed |
 
   `node_modules` needs more than a manifest, because installed software
@@ -247,6 +248,13 @@ skipped, everything else still runs.
   `.local`, `.cache`, `.var`, `.vscode*` and `snap` are skipped outright,
   since a `node_modules` in there belongs to a VS Code extension or an
   Electron app and no `npm install` brings it back.
+
+  A `build/` dir above a file counts as configured when the build system's
+  own file sits in it (`Makefile`, `build.ninja`, `CMakeCache.txt`) or next
+  to it (the `build` row above, or autotools' `configure`). Only directories
+  below the scan root are considered, so a `$HOME` or `--root` that itself
+  lives under some `.../build/` does not turn everything into build output,
+  and a game's `build/libgame.so` with no build system around it stays.
 
   Object files need the same treatment: source trees ship pregenerated ones
   that no build step recreates — the `ring` crate keeps hand-written assembly

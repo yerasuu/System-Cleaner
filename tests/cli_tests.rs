@@ -320,9 +320,12 @@ fn cpp_section_keeps_object_files_shipped_inside_a_source_tree() {
     std::fs::write(&made, "").unwrap();
     std::fs::write(scan.path().join("proj/Makefile"), "all:\n").unwrap();
 
+    // A build/ dir counts once a build system configured it; the name alone
+    // does not (a game ships its libraries in one).
     let in_build = scan.path().join("other/build/sub/lib.o");
     std::fs::create_dir_all(in_build.parent().unwrap()).unwrap();
     std::fs::write(&in_build, "").unwrap();
+    std::fs::write(scan.path().join("other/build/build.ninja"), "").unwrap();
 
     let out = Command::new(bin())
         .args(["--dry-run", "--section", "cpp", "--root"])

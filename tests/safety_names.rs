@@ -438,7 +438,6 @@ fn pixi_env_is_kept_without_clean_venvs() {
 }
 
 #[test]
-#[ignore = "BUG: cpp treats '/build/' anywhere in the absolute path as a build dir, so a home under .../build/ loses every .o/.a/.so"]
 fn a_build_component_above_the_scan_root_does_not_make_everything_build_output() {
     let sb = Sandbox::new();
     let home = mkdir(sb.root.join("build/home"));
@@ -452,7 +451,6 @@ fn a_build_component_above_the_scan_root_does_not_make_everything_build_output()
 }
 
 #[test]
-#[ignore = "BUG: any .o/.a/.so below a directory merely named build/ is deleted, with no build-system marker required"]
 fn libraries_in_an_unmarked_build_directory_are_kept() {
     let sb = Sandbox::new();
     sb.files(&[
@@ -461,6 +459,49 @@ fn libraries_in_an_unmarked_build_directory_are_kept() {
         "fw/build/blob.o",
     ]);
     sb.expect_removed(&["cpp"], &[], &[]).assert_code(0);
+}
+
+#[test]
+fn libraries_in_a_configured_build_directory_still_go() {
+    let sb = Sandbox::new();
+    sb.files(&[
+        // Configured in place: the build system's own file inside build/.
+        "ninja/build/build.ninja",
+        "ninja/build/src/libfoo.so",
+        "cache/build/CMakeCache.txt",
+        "cache/build/libbar.a",
+        // autotools: configure next to build/.
+        "ac/configure",
+        "ac/build/sub/obj.o",
+        // A marker inside a directory that is not itself build/ does not
+        // vouch for a build/ further down.
+        "game/Makefile",
+        "game/assets/build/libgame.so",
+    ]);
+    sb.expect_removed(
+        &["cpp"],
+        &[],
+        &in_home(&[
+            "ninja/build/src/libfoo.so",
+            "cache/build/CMakeCache.txt",
+            "cache/build/libbar.a",
+            "ac/build/sub/obj.o",
+        ]),
+    )
+    .assert_code(0);
+}
+
+#[test]
+fn a_build_directory_at_or_above_root_does_not_count_but_one_below_does() {
+    let sb = Sandbox::new();
+    sb.files(&["work/build/Makefile", "work/build/sub/lib.so", "work/build/sub/obj.o"]);
+    for root in ["work/build", "work/build/sub"] {
+        let root = sb.h(root);
+        sb.expect_removed(&["cpp"], &[OsStr::new("--root"), root.as_os_str(), OsStr::new("--force")], &[])
+            .assert_code(0);
+    }
+    sb.expect_removed(&["cpp"], &[], &in_home(&["work/build/sub/lib.so", "work/build/sub/obj.o"]))
+        .assert_code(0);
 }
 
 #[test]
