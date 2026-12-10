@@ -347,6 +347,22 @@ cargo test
 ```
 
 Covers the walker's skip and prune rules, `Ctx`'s dry-run vs live behavior,
-the marker rules that decide what counts as build output, `--exclude`, the
-failure exit status, and the CLI surface (`--list-sections`, `--root`
-reporting, no-prompt-on-dry-run).
+the marker rules that decide what counts as build output, `--exclude`
+(removals and the tools' own clean commands), the scope guards on `$HOME`
+and `--root`, sourceless bytecode and unmarked `build/` dirs, secret
+masking in the rc dump, the failure exit status, and the CLI surface
+(`--list-sections`, `--root` reporting, no-prompt-on-dry-run).
+
+The tests never touch the real `$HOME`: every `$HOME` and `--root` they
+use is a fresh directory under the system temp dir. The `safety_*` suites
+run the binary with a cleared environment and a `PATH` holding only fake
+tools that record their arguments, so no real `sudo`, package manager,
+`docker` or `podman` is ever run; the older `cli_tests` keep the real
+`PATH` but only ever run `--dry-run`, which runs no cleaning command (only
+read-only queries such as `pacman -Qtdq`). The
+harness in
+[tests/common/mod.rs](tests/common/mod.rs) refuses a live run that names no
+section, names `system` (which sweeps the real `/tmp`), or points `$HOME` or
+`--root` outside the sandbox; anything that must look outside it (`HOME=/`)
+only ever runs as a dry run. One host-dependent walk over the real
+filesystem is `#[ignore]`d and runs on demand only.
