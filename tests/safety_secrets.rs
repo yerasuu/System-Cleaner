@@ -116,10 +116,7 @@ fn rc_dump_is_the_same_on_every_run() {
 
 #[test]
 fn unreadable_or_non_file_rc_paths_are_skipped_without_failing() {
-    if common::running_as_root() {
-        eprintln!("SKIP: root reads through mode 000");
-        return;
-    }
+    skip_if_root!("root reads through mode 000");
     let sb = Sandbox::new();
     write(sb.h(".bashrc"), "export API_KEY=hunter2secret\n");
     chmod(sb.h(".bashrc"), 0o000);

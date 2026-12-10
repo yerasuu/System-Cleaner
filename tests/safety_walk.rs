@@ -160,10 +160,7 @@ fn a_wide_and_a_deep_tree_are_indexed_completely() {
 
 #[test]
 fn unreadable_and_unenterable_directories_do_not_end_the_walk() {
-    if common::running_as_root() {
-        eprintln!("SKIP: permission bits do not bind root");
-        return;
-    }
+    skip_if_root!("permission bits do not bind root");
     let sb = Sandbox::new();
     let root = sb.dir("scan");
     for rel in ["a-sealed/target", "b-noexec/target", "c-open/target", "z-open/target"] {

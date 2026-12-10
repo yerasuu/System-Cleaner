@@ -55,5 +55,8 @@ harness in
 [tests/common/mod.rs](tests/common/mod.rs) refuses a live run that names no
 section, names `system` (which sweeps the real `/tmp`), or points `$HOME` or
 `--root` outside the sandbox; anything that must look outside it (`HOME=/`)
-only ever runs as a dry run. One host-dependent walk over the real
+only ever runs as a dry run. It reads the argv the way the binary does, so
+`--exclude -n` is an exclude, not a dry run. A test that cannot check what
+it is for (as root, or without `chattr`) prints a `SKIPPED:` line that
+shows even in a passing run, rather than passing silently. One host-dependent walk over the real
 filesystem is `#[ignore]`d and runs on demand only.

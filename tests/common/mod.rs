@@ -89,6 +89,84 @@ pub fn running_as_root() -> bool {
     std::fs::metadata("/proc/self").map(|m| m.uid() == 0).unwrap_or(false)
 }
 
+/// Writes a `SKIPPED:` line straight to the process's stderr. Not through
+/// `eprintln!`: the test harness captures that and shows it only for a
+/// failing test, so a test that skipped its checks would pass silently.
+pub fn report_skip(location: &str, reason: &str) {
+    // Nothing useful to do if stderr itself is gone.
+    let _ = writeln!(std::io::stderr(), "SKIPPED: {location}: {reason}");
+}
+
+/// Ends the calling test early with a visible `SKIPPED:` line.
+#[macro_export]
+macro_rules! skip {
+    ($reason:expr) => {{
+        $crate::common::report_skip(concat!(file!(), ":", line!()), $reason);
+        return;
+    }};
+}
+
+/// `skip!` when running as root, where permission and ownership checks do
+/// not bind and the test would prove nothing.
+#[macro_export]
+macro_rules! skip_if_root {
+    ($reason:expr) => {
+        if $crate::common::running_as_root() {
+            $crate::skip!($reason);
+        }
+    };
+}
+
+/// Options of the binary that take a value. The value is never itself an
+/// option, whatever it looks like: `--exclude -n` excludes a path named
+/// `-n`, it does not ask for a dry run.
+const VALUE_OPTIONS: &[&str] = &["--root", "--exclude", "--section"];
+
+/// `-n`, `-yn`, `-ny`: short flags only, none of which takes a value.
+fn is_short_cluster_with_n(arg: &[u8]) -> bool {
+    arg.len() > 1 && arg[0] == b'-' && arg[1] != b'-' && arg[1..].contains(&b'n')
+}
+
+/// What an argv asks for, read the way the binary's parser reads it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ParsedArgv {
+    pub dry_run: bool,
+    pub sections: Vec<String>,
+    pub roots: Vec<OsString>,
+}
+
+/// Reads `args` option by option. `-n` counts as a dry run on its own or
+/// in a cluster of short flags (`-yn`); anything after a bare `--` is no
+/// option at all. A value-taking option consumes the next argument (or its
+/// `=value`) whatever that looks like. When in doubt this reads the run as
+/// live, which only ever adds checks.
+pub fn parse_argv(args: &[OsString]) -> ParsedArgv {
+    let mut parsed = ParsedArgv::default();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let bytes = arg.as_bytes();
+        if arg == "--" {
+            break;
+        }
+        if let Some(option) = VALUE_OPTIONS.iter().find(|option| arg == **option) {
+            // A missing value is a usage error the program exits on.
+            let Some(value) = iter.next() else { break };
+            match *option {
+                "--section" => parsed.sections.push(value.to_string_lossy().into_owned()),
+                "--root" => parsed.roots.push(value.clone()),
+                _ => {}
+            }
+        } else if let Some(value) = bytes.strip_prefix(b"--section=") {
+            parsed.sections.push(String::from_utf8_lossy(value).into_owned());
+        } else if let Some(value) = bytes.strip_prefix(b"--root=") {
+            parsed.roots.push(OsStr::from_bytes(value).to_os_string());
+        } else if arg == "--dry-run" || is_short_cluster_with_n(bytes) {
+            parsed.dry_run = true;
+        }
+    }
+    parsed
+}
+
 pub fn mkdir(path: impl AsRef<Path>) -> PathBuf {
     std::fs::create_dir_all(path.as_ref()).unwrap();
     path.as_ref().to_path_buf()
@@ -370,40 +448,22 @@ impl Sandbox {
             None => true,
             Some(h) => !h.is_empty() && self.resolves_inside(h) && self.cwd.join(Path::new(h)).exists(),
         };
-        let dry = args.iter().any(|a| is(a, "--dry-run") || is(a, "-n"));
-        if dry {
+        let parsed = parse_argv(args);
+        if parsed.dry_run {
             return;
         }
         assert!(home_inside, "SAFETY: live run with $HOME outside the sandbox: {home:?}");
-
-        let mut sections = Vec::new();
-        let mut iter = args.iter();
-        while let Some(arg) = iter.next() {
-            let text = arg.to_string_lossy();
-            if arg == "--section" {
-                sections.extend(iter.next().map(|v| v.to_string_lossy().into_owned()));
-            } else if let Some(value) = text.strip_prefix("--section=") {
-                sections.push(value.to_owned());
-            } else if arg == "--root" {
-                // A missing value is a usage error the program exits on.
-                let Some(value) = iter.next() else { break };
-                assert!(
-                    self.resolves_inside(value),
-                    "SAFETY: live --root outside the sandbox: {value:?}"
-                );
-            } else if text.starts_with("--root=") {
-                let value = OsStr::from_bytes(&arg.as_bytes()["--root=".len()..]);
-                assert!(
-                    self.resolves_inside(value),
-                    "SAFETY: live --root outside the sandbox: {value:?}"
-                );
-            }
+        for root in &parsed.roots {
+            assert!(
+                self.resolves_inside(root),
+                "SAFETY: live --root outside the sandbox: {root:?}"
+            );
         }
         assert!(
-            !sections.is_empty(),
+            !parsed.sections.is_empty(),
             "SAFETY: a live run must name its sections: {args:?}"
         );
-        for section in &sections {
+        for section in &parsed.sections {
             assert!(
                 !NEVER_LIVE.contains(&section.as_str()),
                 "SAFETY: section '{section}' never runs live in tests"

@@ -39,22 +39,13 @@ impl Drop for Locked {
     }
 }
 
-fn skip_as_root() -> bool {
-    if common::running_as_root() {
-        eprintln!("SKIP: permission bits do not bind root");
-    }
-    common::running_as_root()
-}
-
 fn warn_lines(stderr: &str) -> usize {
     stderr.lines().filter(|line| line.starts_with("[WARN]")).count()
 }
 
 #[test]
 fn an_undeletable_target_is_counted_and_the_other_steps_still_run() {
-    if skip_as_root() {
-        return;
-    }
+    skip_if_root!("permission bits do not bind root");
     let sb = Sandbox::new();
     sb.files(&[
         "a-stuck/Cargo.toml",
@@ -100,9 +91,7 @@ fn an_undeletable_target_is_counted_and_the_other_steps_still_run() {
 
 #[test]
 fn a_read_only_parent_fails_the_removal_without_touching_siblings() {
-    if skip_as_root() {
-        return;
-    }
+    skip_if_root!("permission bits do not bind root");
     let sb = Sandbox::new();
     sb.files(&[
         "ro/Cargo.toml",
@@ -131,9 +120,7 @@ fn a_read_only_parent_fails_the_removal_without_touching_siblings() {
 
 #[test]
 fn unreadable_subtrees_are_skipped_silently_and_left_intact() {
-    if skip_as_root() {
-        return;
-    }
+    skip_if_root!("permission bits do not bind root");
     let sb = Sandbox::new();
     sb.files(&[
         "sealed/Cargo.toml",
@@ -171,9 +158,7 @@ fn unreadable_subtrees_are_skipped_silently_and_left_intact() {
 
 #[test]
 fn an_unreadable_target_directory_is_a_counted_failure_not_a_crash() {
-    if skip_as_root() {
-        return;
-    }
+    skip_if_root!("permission bits do not bind root");
     let sb = Sandbox::new();
     sb.files(&["p/Cargo.toml", "p/target/x", "q/Cargo.toml", "q/target/x"]);
     let mut locked = Locked::new();
@@ -203,8 +188,7 @@ fn an_immutable_file_is_reported_and_survives() {
     let pinned = sb.h("p/target/pinned");
     let set = std::process::Command::new("chattr").arg("+i").arg(&pinned).output();
     if !set.is_ok_and(|out| out.status.success()) {
-        eprintln!("SKIP: chattr +i needs CAP_LINUX_IMMUTABLE and a filesystem that supports it");
-        return;
+        skip!("chattr +i needs CAP_LINUX_IMMUTABLE and a filesystem that supports it");
     }
     let run = sb.run(["--yes", "--section", "rust"]);
     let survived = present(&pinned);
@@ -216,9 +200,7 @@ fn an_immutable_file_is_reported_and_survives() {
 
 #[test]
 fn failed_count_always_equals_the_number_of_warnings() {
-    if skip_as_root() {
-        return;
-    }
+    skip_if_root!("permission bits do not bind root");
     let sb = Sandbox::new();
     sb.tool_with("go", 1, "");
     sb.tool_with("npm", 2, "");
@@ -441,7 +423,9 @@ fn dir_size_tolerates_unreadable_dangling_and_missing_entries() {
     symlink("nowhere", sb.h("d/dangling"));
     symlink(sb.h("d/a"), sb.h("d/link-not-counted-twice"));
     let mut locked = Locked::new();
-    if !common::running_as_root() {
+    if common::running_as_root() {
+        common::report_skip(concat!(file!(), ":", line!()), "the unreadable-dir part: root reads through mode 000");
+    } else {
         locked.lock(sb.h("d/sealed"), 0o000);
     }
     let size = system_cleaner::ctx::dir_size(&sb.h("d"));

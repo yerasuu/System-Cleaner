@@ -279,10 +279,7 @@ fn temp_sweep_on_a_missing_or_non_directory_root_does_nothing() {
 
 #[test]
 fn a_path_owned_by_another_user_is_skipped_and_counted() {
-    if common::running_as_root() {
-        eprintln!("SKIP: every path is removable as root");
-        return;
-    }
+    skip_if_root!("every path is removable as root");
     let sb = Sandbox::new();
     // Dry run on purpose, and procfs on purpose: root-owned, and not
     // removable by anyone even if both guards were to fail.

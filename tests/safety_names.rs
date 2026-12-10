@@ -346,8 +346,7 @@ fn paths_beyond_path_max_do_not_derail_the_run() {
             .current_dir(&dir)
             .status();
         if !built.is_ok_and(|status| status.success()) {
-            eprintln!("SKIP: could not build an over-long path with sh/mkdir");
-            return;
+            skip!("could not build an over-long path with sh/mkdir");
         }
     }
     let run = sb.run(["--yes", "--section", "rust", "--section", "python", "--section", "cpp"]);

@@ -542,7 +542,41 @@ fn the_uid_the_ownership_guard_uses_is_the_one_that_owns_our_files() {
         !system_cleaner::ctx::owned_by_us(&sb.h("missing")),
         "a missing path must not count as ours"
     );
-    if !common::running_as_root() {
+    if common::running_as_root() {
+        common::report_skip(concat!(file!(), ":", line!()), "the foreign-owner part: root owns /");
+    } else {
         assert!(!system_cleaner::ctx::owned_by_us(std::path::Path::new("/")));
     }
+}
+
+#[test]
+fn the_sandbox_guard_reads_a_dash_n_value_as_a_value_not_a_dry_run() {
+    use common::parse_argv;
+    let os = |args: &[&str]| args.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+    for live in [
+        &["--yes", "--exclude", "-n"][..],
+        &["--root", "-n", "--yes"],
+        &["--section", "-n"],
+        &["--exclude=-n"],
+        &["--", "-n"],
+        &["--yes"],
+    ] {
+        assert!(!parse_argv(&os(live)).dry_run, "{live:?} read as a dry run");
+    }
+    for dry in [&["-n"][..], &["-yn"], &["--exclude", "x", "--dry-run"], &["--section", "rust", "-n"]] {
+        assert!(parse_argv(&os(dry)).dry_run, "{dry:?} not read as a dry run");
+    }
+    let parsed = parse_argv(&os(&[
+        "--section", "-n", "--section=go", "--root", "a", "--root=b", "--exclude", "--root",
+    ]));
+    assert_eq!(parsed.sections, ["-n", "go"]);
+    assert_eq!(parsed.roots, ["a", "b"]);
+}
+
+#[test]
+#[should_panic(expected = "SAFETY: live --root outside the sandbox")]
+fn an_exclude_named_dash_n_does_not_exempt_a_live_run_from_the_guard() {
+    let sb = Sandbox::new();
+    // Stopped by the guard before anything is spawned.
+    let _ = sb.run(["--yes", "--exclude", "-n", "--root", "/", "--section", "rust"]);
 }
