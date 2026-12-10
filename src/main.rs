@@ -20,8 +20,9 @@ struct Args {
 
     /// Also remove language environments found under the scan root:
     /// virtualenvs (.venv/venv/env, identified by the pyvenv.cfg inside them
-    /// rather than by name), .tox, .pixi, opam's _opam switches and Dart's
-    /// .dart_tool. Each one costs a download and a rebuild to restore
+    /// rather than by name), .tox, a project's .pixi (never ~/.pixi), opam's
+    /// _opam switches and Dart's .dart_tool. Each one costs a download and a
+    /// rebuild to restore
     #[arg(long)]
     clean_venvs: bool,
 

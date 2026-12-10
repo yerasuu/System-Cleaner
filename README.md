@@ -56,7 +56,7 @@ the run continues.
 | `-n`, `--dry-run` | Print every action prefixed with `[DRY]`, execute nothing |
 | `-y`, `--yes` | Skip the confirmation prompt on a live run (`$HOME` scope only) |
 | `--force` | Skip the prompt when `--root` widens the search past `$HOME` |
-| `--clean-venvs` | Also remove language environments: virtualenvs, `.tox`, `.pixi`, `_opam`, `.dart_tool` |
+| `--clean-venvs` | Also remove language environments: virtualenvs, `.tox`, a project's `.pixi` (never `~/.pixi`, pixi's own install), `_opam`, `.dart_tool` |
 | `--prune-volumes` | Also pass `--volumes` to `docker`/`podman system prune` |
 | `--clean-maven-repo` | Also wipe `~/.m2/repository` |
 | `--root <PATH>` | Widen the recursive artifact search beyond `$HOME` |
@@ -231,7 +231,8 @@ skipped, everything else still runs.
   | `.bundle` | `Gemfile` |
   | `.kotlin` | `build.gradle[.kts]`, `settings.gradle[.kts]` |
   | `.venv`, `venv`, `env` | `pyvenv.cfg` *inside* the dir (`--clean-venvs`) |
-  | `.tox`, `.pixi`, `_opam`, `.dart_tool` | nothing — unique names, but `--clean-venvs` gates them |
+  | `.pixi` | `pixi.toml`, `pixi.lock` or a `pyproject.toml` with `[tool.pixi]`, never `~/.pixi` (`--clean-venvs`) |
+  | `.tox`, `_opam`, `.dart_tool` | nothing — unique names, but `--clean-venvs` gates them |
 
   | `node_modules` | `package.json`, `deno.json[c]`, `bun.lockb` or `pnpm-workspace.yaml` |
   | `vendor/bundle` | `Gemfile` two levels up |

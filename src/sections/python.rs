@@ -1,5 +1,6 @@
 use crate::ctx::{Ctx, command_exists};
-use crate::walk::{find_dirs, find_files, path_contains};
+use crate::walk::{find_dirs, find_files, parent_has_marker, path_contains};
+use std::path::Path;
 
 /// node_modules holds vendored python fixtures in some packages; whatever is
 /// in there goes with the directory itself in the node section.
@@ -68,15 +69,34 @@ pub fn run(ctx: &Ctx) {
     // virtualenv carries is what makes one identifiable, so require it
     // rather than trusting the name.
     if ctx.clean_venvs {
-        for dirname in [".tox", ".pixi"] {
-            find_dirs(&ctx.scan_root, SKIP, |_, name| name == dirname)
-                .iter()
-                .for_each(|d| ctx.remove_dir(d));
-        }
+        find_dirs(&ctx.scan_root, SKIP, |_, name| name == ".tox").iter().for_each(|d| ctx.remove_dir(d));
+        find_dirs(&ctx.scan_root, SKIP, |p, name| name == ".pixi" && is_pixi_project_env(ctx, p))
+            .iter()
+            .for_each(|d| ctx.remove_dir(d));
         for dirname in [".venv", "venv", "env"] {
             find_dirs(&ctx.scan_root, SKIP, |p, name| name == dirname && p.join("pyvenv.cfg").is_file())
                 .iter()
                 .for_each(|d| ctx.remove_dir(d));
         }
     }
+}
+
+/// `~/.pixi` is not a project environment but pixi's own installation: the
+/// `pixi` binary in `bin/` and every `pixi global install` tool in `envs/`.
+/// Only a `.pixi` next to the manifest that would recreate it qualifies —
+/// `pixi.toml`, its `pixi.lock`, or a `pyproject.toml` with a `[tool.pixi]`
+/// table — and never the one directly in `$HOME`, whatever sits beside it.
+fn is_pixi_project_env(ctx: &Ctx, path: &Path) -> bool {
+    let Some(project) = path.parent() else {
+        return false;
+    };
+    if project == ctx.home {
+        return false;
+    }
+    if parent_has_marker(path, &["pixi.toml", "pixi.lock"]) {
+        return true;
+    }
+    let pyproject = project.join("pyproject.toml");
+    pyproject.is_file()
+        && std::fs::read_to_string(&pyproject).is_ok_and(|text| text.contains("[tool.pixi"))
 }

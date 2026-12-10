@@ -391,7 +391,6 @@ fn installed_packages_keep_their_metadata_and_global_stores() {
 }
 
 #[test]
-#[ignore = "BUG: --clean-venvs matches ~/.pixi by name and deletes the pixi installation (bin/pixi, global envs)"]
 fn pixi_home_installation_is_not_a_project_environment() {
     let sb = Sandbox::new();
     sb.files(&[
@@ -402,6 +401,38 @@ fn pixi_home_installation_is_not_a_project_environment() {
     ]);
     sb.expect_removed(&["python"], &[OsStr::new("--clean-venvs")], &in_home(&["proj/.pixi"]))
         .assert_code(0);
+}
+
+#[test]
+fn pixi_env_is_removed_only_beside_a_manifest_that_recreates_it() {
+    let sb = Sandbox::new();
+    write(sb.h("py/pyproject.toml"), "[project]\nname = \"x\"\n\n[tool.pixi.workspace]\nchannels = []\n");
+    write(sb.h("plain-py/pyproject.toml"), "[project]\nname = \"y\"\n");
+    sb.files(&[
+        "py/.pixi/envs/default/x",
+        "plain-py/.pixi/envs/default/x",
+        "locked/pixi.lock",
+        "locked/.pixi/envs/default/x",
+        "bare/.pixi/envs/default/x",
+        "dir-manifest/pixi.toml/not-a-file",
+        "dir-manifest/.pixi/envs/default/x",
+        // A manifest straight in $HOME does not turn ~/.pixi into a project.
+        "pixi.toml",
+        ".pixi/bin/pixi",
+    ]);
+    sb.expect_removed(
+        &["python"],
+        &[OsStr::new("--clean-venvs")],
+        &in_home(&["py/.pixi", "locked/.pixi"]),
+    )
+    .assert_code(0);
+}
+
+#[test]
+fn pixi_env_is_kept_without_clean_venvs() {
+    let sb = Sandbox::new();
+    sb.files(&["proj/pixi.toml", "proj/.pixi/envs/default/x", ".pixi/bin/pixi"]);
+    sb.expect_removed(&["python"], &[], &[]).assert_code(0);
 }
 
 #[test]

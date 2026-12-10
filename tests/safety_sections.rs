@@ -237,6 +237,7 @@ fn fx_python(sb: &Sandbox) -> Vec<&'static str> {
         "py/.venv/lib/python3.12/site-packages/dep/__init__.py",
         "py/.venv/lib/python3.12/site-packages/dep.egg-info/PKG-INFO",
         "py/.tox/t",
+        "py/pixi.toml",
         "py/.pixi/p",
         "p2/venv/pyvenv.cfg",
         "p3/env/pyvenv.cfg",
