@@ -1,0 +1,272 @@
+//! The `env` section reads shell rc files and prints the lines worth a
+//! review. It must never write to them, and what it prints must not carry
+//! the secrets those files hold.
+
+mod common;
+
+use common::{Sandbox, assert_unchanged, chmod, symlink, write};
+use system_cleaner::sections::environments::{mask_rc_line, mask_secret};
+
+const SECRETS: &[&str] = &[
+    "hunter2secret",
+    "ghp_tokenvalue123",
+    "two words here",
+    "tok_alias_secret",
+    "fishy_secret_1",
+];
+
+fn awkward_rc_files(sb: &Sandbox) {
+    write(
+        sb.h(".bashrc"),
+        "# comment\r\nexport API_KEY=hunter2secret\r\nexport PATH=\"$HOME/bin:$PATH\"\r\nalias ll='ls -l'\r\n",
+    );
+    write(
+        sb.h(".bash_profile"),
+        "export GH=\"ghp_tokenvalue123\"\nsource ~/.bashrc",
+    );
+    write(sb.h(".bash_aliases"), "");
+    write(
+        sb.h(".zshrc"),
+        format!(
+            "export PASSWORD='two words here'\nexport LONG={}\n",
+            "x".repeat(1 << 20)
+        ),
+    );
+    write(sb.h(".zshenv"), b"export API_KEY=\xff\xfe\x00binary\x01\n".as_slice());
+    write(
+        sb.h(".profile"),
+        "export EDITOR=vim\n\n\n   \n\teval \"$(ssh-agent)\" --token=tok_alias_secret\n",
+    );
+    write(
+        sb.h(".config/fish/config.fish"),
+        "set -gx MY_TOKEN fishy_secret_1\nset -gx EDITOR vim\n",
+    );
+    write(
+        sb.h(".config/fish/conf.d/a.fish"),
+        "set -Ux API_SECRET fishy_secret_1 extra words\n",
+    );
+    write(
+        sb.h(".config/fish/conf.d/not-fish.txt"),
+        "export API_KEY=hunter2secret\n",
+    );
+    write(
+        sb.outside.join("dotfiles/zprofile"),
+        "export API_KEY=hunter2secret\nexport PATH=/opt/bin:$PATH\n",
+    );
+    symlink(sb.outside.join("dotfiles/zprofile"), sb.h(".zprofile"));
+    chmod(sb.h(".bashrc"), 0o600);
+    chmod(sb.h(".bash_profile"), 0o400);
+    chmod(sb.h(".config/fish/config.fish"), 0o444);
+}
+
+#[test]
+fn rc_files_are_byte_identical_after_dry_and_repeated_live_runs() {
+    let sb = Sandbox::new();
+    awkward_rc_files(&sb);
+    let before = sb.snap();
+    for mode in ["--dry-run", "--yes", "--yes"] {
+        let run = sb.run([mode, "--section", "env"]);
+        run.assert_code(0);
+        // Contents, modes, mtimes, link targets and the absence of any
+        // backup or temp file next to them.
+        assert_unchanged(&before, &sb.snap());
+    }
+}
+
+#[test]
+fn rc_dump_shows_configuration_without_the_secrets_in_it() {
+    let sb = Sandbox::new();
+    awkward_rc_files(&sb);
+    let run = sb.run(["--dry-run", "--section", "env"]);
+    run.assert_code(0);
+    let printed = format!("{}{}", run.stdout, run.stderr);
+    for secret in SECRETS {
+        assert!(
+            !printed.contains(secret),
+            "'{secret}' was printed:\n{}",
+            &run.stdout[..run.stdout.len().min(4000)]
+        );
+    }
+    assert!(
+        printed.contains("export PATH=\"$HOME/bin:$PATH\""),
+        "non-secret lines must stay readable"
+    );
+    assert!(
+        printed.contains("export PATH=/opt/bin:$PATH"),
+        "a symlinked rc file is still read"
+    );
+    assert!(printed.contains("set -gx EDITOR vim"));
+    assert!(printed.contains("(no matches)"), "an empty rc file is reported as such");
+    assert!(!printed.contains("not-fish.txt"), "only *.fish fragments are read");
+}
+
+#[test]
+fn rc_dump_is_the_same_on_every_run() {
+    let sb = Sandbox::new();
+    awkward_rc_files(&sb);
+    let first = sb.run(["--yes", "--section", "env"]);
+    let second = sb.run(["--yes", "--section", "env"]);
+    let body = |out: &str| {
+        out.split_once("Shell RC stale references")
+            .map(|(_, rest)| rest.to_owned())
+    };
+    assert!(body(&first.stdout).is_some());
+    assert_eq!(body(&first.stdout), body(&second.stdout));
+}
+
+#[test]
+fn unreadable_or_non_file_rc_paths_are_skipped_without_failing() {
+    if common::running_as_root() {
+        eprintln!("SKIP: root reads through mode 000");
+        return;
+    }
+    let sb = Sandbox::new();
+    write(sb.h(".bashrc"), "export API_KEY=hunter2secret\n");
+    chmod(sb.h(".bashrc"), 0o000);
+    sb.dir(".zshrc");
+    symlink("nowhere", sb.h(".profile"));
+    symlink(".zshenv", sb.h(".zshenv"));
+    sb.dir(".config/fish/conf.d/dir.fish");
+    let before = sb.snap();
+    let run = sb.run(["--yes", "--section", "env"]);
+    chmod(sb.h(".bashrc"), 0o600);
+    run.assert_code(0);
+    assert!(!run.stdout.contains("hunter2secret"));
+    chmod(sb.h(".bashrc"), 0o000);
+    assert_unchanged(&before, &sb.snap());
+    chmod(sb.h(".bashrc"), 0o600);
+}
+
+#[test]
+fn lines_without_a_sensitive_assignment_pass_through_untouched() {
+    for line in [
+        "",
+        " ",
+        "=",
+        "==",
+        "= =",
+        "a=",
+        "x==y",
+        "export PATH=\"$HOME/.cargo/bin:$PATH\"",
+        "export PATH=$PATH:/usr/local/go/bin",
+        "export EDITOR=vim",
+        "export LANG=en_US.UTF-8",
+        "source ~/.nvm/nvm.sh",
+        ". \"$HOME/.cargo/env\"",
+        "eval \"$(pyenv init -)\"",
+        "[ \"$x\" = \"y\" ] && echo ok",
+        "if [[ $a == b ]]; then",
+        "alias ll='ls -l --color=auto'",
+        "export MANPAGER='sh -c \"col -bx | bat -l man -p\"'",
+        "export NVM_DIR=\"$HOME/.nvm\"",
+        "export GOPATH=$HOME/go",
+        "set -gx EDITOR vim",
+        "set PATH $PATH /opt/bin",
+        "set -e fish_greeting",
+        "set",
+        "set ",
+        "set -gx",
+        "settings",
+        "# export API_KEY goes here",
+        "export NAÏVE=ünïcödé",
+        "export EMOJI=\u{1f512}",
+        "\t\texport X=1\t\t",
+        "export A=1\r",
+    ] {
+        assert_eq!(mask_rc_line(line), line, "line was altered");
+        assert_eq!(mask_secret(line), line, "line was altered");
+    }
+}
+
+#[test]
+fn sensitive_assignments_are_redacted_and_the_rest_of_the_line_kept() {
+    for (line, expected) in [
+        ("export API_KEY=abc", "export API_KEY=<redacted>"),
+        ("API_KEY=", "API_KEY=<redacted>"),
+        ("export API_KEY=abc\r", "export API_KEY=<redacted>\r"),
+        ("export A=1 API_KEY=abc B=2", "export A=1 API_KEY=<redacted> B=2"),
+        (
+            "export GITHUB_TOKEN=\"a b c\" EDITOR=vim",
+            "export GITHUB_TOKEN=<redacted> EDITOR=vim",
+        ),
+        (
+            "export DB_PASSWORD='p w' # prod",
+            "export DB_PASSWORD=<redacted> # prod",
+        ),
+        ("export Secret_Thing=x", "export Secret_Thing=<redacted>"),
+        ("export TOKEN=\"never closed", "export TOKEN=<redacted>"),
+        ("export FOO=sk-abcdef", "export FOO=<redacted>"),
+        ("export FOO=\"ghp_abcdef\"", "export FOO=<redacted>"),
+        ("export FOO=0123456789abcdef0123456789abcdef", "export FOO=<redacted>"),
+        (
+            "alias k='kubectl --token=abc get pods'",
+            "alias k='kubectl --token=<redacted> get pods'",
+        ),
+        (
+            "export AWS_SECRET_ACCESS_KEY=ab/cd+ef==",
+            "export AWS_SECRET_ACCESS_KEY=<redacted>",
+        ),
+        ("export PASSWORD=pässwörd", "export PASSWORD=<redacted>"),
+        ("reset API_KEY=1", "reset API_KEY=<redacted>"),
+        ("set -gx API_KEY abc", "set -gx API_KEY <redacted>"),
+        ("  set -x GH ghp_abc", "  set -x GH <redacted>"),
+        ("set -Ux MY_TOKEN one two three", "set -Ux MY_TOKEN <redacted>"),
+        (
+            "set --global --export API_SECRET \"quoted value\"",
+            "set --global --export API_SECRET <redacted>",
+        ),
+    ] {
+        assert_eq!(mask_rc_line(line), expected, "for {line:?}");
+        assert_eq!(
+            mask_rc_line(expected),
+            expected,
+            "masking must be idempotent for {line:?}"
+        );
+    }
+}
+
+#[test]
+fn pathological_lines_are_masked_in_bounded_time_without_panicking() {
+    let many = "A=1 ".repeat(200_000);
+    assert_eq!(mask_rc_line(&many), many);
+    let secrets = "API_KEY=x ".repeat(100_000);
+    assert_eq!(mask_rc_line(&secrets), "API_KEY=<redacted> ".repeat(100_000));
+    let quotes = "=\"".repeat(100_000);
+    let _ = mask_rc_line(&quotes);
+    let equals = "=".repeat(1 << 20);
+    assert_eq!(mask_rc_line(&equals), equals);
+    let nested = format!("alias a={}", "'x=".repeat(5_000));
+    let _ = mask_rc_line(&nested);
+    let fish = format!("set {}", "-x ".repeat(100_000));
+    assert_eq!(mask_rc_line(&fish), fish);
+    let multibyte = "ключ=значение 鍵=値 ".repeat(10_000);
+    assert_eq!(mask_rc_line(&multibyte), multibyte);
+}
+
+#[test]
+#[ignore = "BUG: mask_secret ends a value at an escaped quote or escaped space and prints the rest of the secret"]
+fn shell_escapes_inside_a_secret_do_not_cut_the_redaction_short() {
+    for line in [
+        r#"export API_KEY="abc\"LEAKED tail""#,
+        r"export API_KEY=abc\ LEAKED",
+        r"export API_KEY=$'abc LEAKED'",
+        r#"export API_KEY="abc"'LEAKED'"#,
+        "set -gx API_KEY abc; set -gx OTHER_TOKEN LEAKED",
+    ] {
+        let masked = mask_rc_line(line);
+        assert!(!masked.contains("LEAKED"), "{line:?} -> {masked:?}");
+    }
+}
+
+#[test]
+#[ignore = "BUG: credentials embedded in a URL (scheme://user:pass@host) are printed, the name gives no hint"]
+fn credentials_inside_urls_are_redacted() {
+    for line in [
+        "export DATABASE_URL=postgres://admin:LEAKED@db.internal/prod",
+        "export HTTPS_PROXY=http://user:LEAKED@proxy:8080",
+        "export PIP_INDEX_URL=https://__token__:LEAKED@pypi.example/simple",
+    ] {
+        let masked = mask_rc_line(line);
+        assert!(!masked.contains("LEAKED"), "{line:?} -> {masked:?}");
+    }
+}
