@@ -83,6 +83,62 @@ fn every_spelling_of_the_filesystem_root_as_home_is_refused() {
 }
 
 #[test]
+fn a_home_owned_by_someone_else_or_holding_other_homes_is_refused() {
+    let sb = Sandbox::new();
+    // Dry runs with every flag that skips a prompt: the refusal comes first
+    // and no flag overrides it. /usr is root's; /home holds every user's.
+    for home in ["/usr", "/home", "/etc", "/var"] {
+        let run = sb.run_with_home(
+            Some(OsStr::new(home)),
+            ["--dry-run", "--yes", "--force", "--section", "containers"],
+            None,
+        );
+        run.assert_code(1);
+        assert!(run.stderr.contains("refusing to run"), "{home}: {}", run.all());
+        assert!(!run.stdout.contains("[DRY]"), "{home}: {}", run.all());
+    }
+}
+
+#[test]
+fn home_refusal_rules() {
+    use system_cleaner::home::refusal;
+    let sb = Sandbox::new();
+    let me = system_cleaner::ctx::current_uid();
+    let uid = std::fs::metadata(&sb.home).unwrap().uid();
+    assert_eq!(me, Some(uid));
+
+    // The sandbox home: ours, and nobody else's home is inside it.
+    let passwd = format!(
+        "root:x:0:0::/root:/bin/sh\nnobody:x:65534:65534::/:/bin/false\nme:x:{uid}:{uid}::{}:/bin/sh\n\
+         broken line\nrel:x:5:5::relative/home:/bin/sh\n::::::\n",
+        sb.home.display()
+    );
+    assert_eq!(refusal(&sb.home, me, &passwd), None);
+    assert_eq!(refusal(&sb.home, me, ""), None);
+
+    // Containing another account's home, or the invoking user's own.
+    let nested = sb.dir("users/other");
+    let passwd = format!("{passwd}other:x:1001:1001::{}:/bin/sh\n", nested.display());
+    let reason = refusal(&sb.home, me, &passwd).expect("holds another user's home");
+    assert!(reason.contains("'other'"), "{reason}");
+    assert_eq!(refusal(&nested, me, &passwd), None, "the home itself is fine");
+    let mine = format!("me:x:{uid}:{uid}::{}:/bin/sh\n", sb.h("real/me").display());
+    assert!(refusal(&sb.home, me, &mine).is_some(), "a strict ancestor of my own passwd home");
+
+    // Ownership: unknown uid, or another owner.
+    assert!(refusal(&sb.home, None, "").is_some());
+    assert!(refusal(&sb.home, Some(uid.wrapping_add(1)), "").unwrap().contains("owned by uid"));
+
+    // System dirs, even with the ownership check satisfied.
+    for dir in ["/usr", "/etc", "/var", "/home"] {
+        let path = std::path::Path::new(dir);
+        let Ok(owner) = std::fs::metadata(path).map(|m| m.uid()) else { continue };
+        let reason = refusal(&path.canonicalize().unwrap(), Some(owner), "").expect(dir);
+        assert!(reason.contains("system directory"), "{dir}: {reason}");
+    }
+}
+
+#[test]
 fn relative_home_is_resolved_and_never_used_relative_to_the_cwd() {
     let sb = Sandbox::new();
     rust_project(&sb);

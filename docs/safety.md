@@ -43,7 +43,11 @@ of what is passed:
 - **`$HOME` must be a real home.** An unset, empty or missing `$HOME` is
   refused, and so is one that resolves to the filesystem root (`HOME=/`,
   `HOME=/tmp/..`, a link to `/`): every `$HOME`-scoped step would then cover
-  the whole system, behind nothing more than `-y`. No flag overrides this.
+  the whole system, behind nothing more than `-y`. It must also be owned
+  by the user running the tool, must not be `/usr`, `/etc`, `/var` or
+  `/home`, and must not contain the home directory of any account in
+  `/etc/passwd` — the user's own included, so `HOME=/home` fails even where
+  the user owns it. No flag overrides this.
 - **No shell.** External commands are executed with a real argv array, never
   through a shell — no quoting or injection surface.
 - **Container volumes are opt-in.** `docker system prune` removes every

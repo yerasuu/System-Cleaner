@@ -67,7 +67,8 @@ Run it as your normal user, never as root. Steps that need elevation call
 - `--exclude PATH` protects a path, everything below it and the tools that
   would clean it.
 - Virtualenvs, Maven's local repository and Docker volumes are opt-in.
-- The tool refuses to start with an empty `$HOME` or with `HOME=/`.
+- The tool refuses to start when `$HOME` is empty, `/`, a system directory,
+  owned by someone else or a parent of other users' homes.
 - The test suite runs only inside temporary directories and never touches your
   real home.
 

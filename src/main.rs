@@ -2,6 +2,7 @@ use clap::Parser;
 use std::io::Write;
 use std::path::PathBuf;
 use system_cleaner::ctx::{self, Ctx};
+use system_cleaner::home;
 use system_cleaner::sections;
 
 /// Recursive system cleanup for Linux — distro package manager cache
@@ -200,7 +201,19 @@ fn main() {
                 eprintln!("Set HOME to your own home directory.");
                 std::process::exit(1);
             }
-            Ok(canonical) if canonical.is_dir() => canonical,
+            Ok(canonical) if canonical.is_dir() => {
+                // Someone else's home, a system directory or one holding
+                // other users' homes would make every "$HOME-scoped" step
+                // reach into data that is not the user's. A missing
+                // /etc/passwd only drops that last check.
+                let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+                if let Some(reason) = home::refusal(&canonical, ctx::current_uid(), &passwd) {
+                    eprintln!("$HOME '{h}' ({}) {reason}; refusing to run.", canonical.display());
+                    eprintln!("Set HOME to your own home directory.");
+                    std::process::exit(1);
+                }
+                canonical
+            }
             _ => {
                 eprintln!("$HOME '{h}' is not a directory.");
                 std::process::exit(1);
