@@ -92,7 +92,7 @@ impl Ctx {
             println!("[DRY] rm -rf '{}'", path.display());
         } else {
             println!("[RUN] rm -rf '{}'", path.display());
-            if let Err(e) = std::fs::remove_dir_all(path) {
+            if let Err(e) = remove_dir_all_retrying(path) {
                 eprintln!("[WARN] failed to remove '{}': {e}", path.display());
                 self.failures.fetch_add(1, Ordering::Relaxed);
             }
@@ -295,4 +295,21 @@ pub fn dir_size(path: &Path) -> u64 {
         .filter(|m| m.is_file())
         .map(|m| m.len())
         .sum()
+}
+
+/// `remove_dir_all`, retried while the directory keeps coming back non-empty.
+/// A running app (a browser's cache dir, say) can recreate files between the
+/// walk that empties a directory and the rmdir that follows, which fails the
+/// whole removal with ENOTEMPTY although a second pass finishes it.
+fn remove_dir_all_retrying(path: &Path) -> std::io::Result<()> {
+    let mut attempts = 0;
+    loop {
+        match std::fs::remove_dir_all(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty && attempts < 3 => {
+                attempts += 1;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            other => return other,
+        }
+    }
 }
